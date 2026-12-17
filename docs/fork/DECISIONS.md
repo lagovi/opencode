@@ -1,0 +1,129 @@
+# Decision Log
+
+Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
+
+## D-009 — Session usage as a durable trip-counter view
+
+**Date:** 2026-12-17
+
+**Status:** Implemented; focused and repository-wide verification passed
+
+**Source:** User requirement and verified Session usage/accounting code
+
+Interpret requests as model API calls, including assistant steps and auxiliary title/generate/compaction usage events. Compute complete request and token totals on the server instead of reducing the TUI's paginated transcript. Add an isolated experimental read endpoint and a persistent footer summary plus `/session-stats` details.
+
+Store the reset timestamp in existing Session metadata under `opencode-fork.usageResetAt`; without it, aggregate from session creation. Preserve all history and unrelated metadata. Count all five token categories, including cache reads and writes.
+
+**Consequences:** Reset survives client restarts and does not rekey or rewrite session history. The feature adds one experimental read API and generated-client updates but no database migration or reset-specific Core event. The `session-stats` branch also includes the preceding slug changes.
+
+## D-008 — Debug and regenerate the session slug
+
+**Date:** 2026-12-16
+
+**Status:** Implemented; focused and repository-wide verification passed
+
+**Source:** User instruction and verified Session identity code
+
+Treat the generated `adjective-noun` slug as the requested internal session name. Keep the durable `ses_…` ID and display title independent. Add `/session-slug` as a second entry into the existing Debug dialog, show the current slug and generation pattern, and allow regeneration with `r`.
+
+Use isolated experimental debug endpoints for reading and regeneration. Persist changes through the internal durable `session.slug.changed` event and existing projector. Generate with `Slug.create()` until the value differs from the current slug; preserve the same cross-session uniqueness behavior as new sessions.
+
+**Consequences:** The feature does not rekey messages or other session relations, does not interrupt execution, and does not expand stable `Session.Info` or the public event manifest. It adds two experimental APIs, generated-client updates, Core/Protocol/Server/TUI tests, and `SESSION_IDENTITY.md`.
+
+## D-007 — Read-only proxy profile API
+
+**Date:** 2026-12-16
+
+**Status:** Proposed after source investigation
+
+**Source:** User requirement for an interactive profile list
+
+Expose configured profiles through `GET /api/experimental/proxy` with identifier `experimental.proxy.list`. Use the existing `LocationQuery` and `Location.response(...)` conventions. Return `{ id, url }` entries, with URL userinfo removed. The selector derives `Default` and the current selection from session metadata; Core remains the authoritative validator before model requests.
+
+**Consequences:** The selector has a narrow, Location-scoped data source without exposing credentials or extending `Session.Info`. This adds one isolated Schema/Protocol/Server API and a generated-client refresh. Metadata updates still use `session.update`.
+
+## D-006 — Interactive proxy switching
+
+**Date:** 2026-12-16
+
+**Status:** Requirement accepted; command semantics proposed
+
+**Source:** User instruction
+
+A running terminal session must support switching its proxy through a new slash command. Implement `/proxy` as a local TUI `KeymapCommand`, using the existing `/rename` and `session.update` pattern.
+
+Proposed syntax: `/proxy` opens a `DialogSelect` containing `Default` and all named profiles, marks the current selection, and shows redacted endpoints. `/proxy <profile>` selects a named profile directly, and `/proxy default` removes only the fork metadata key. The selector and direct forms share one metadata update path. The command works while busy and applies to the next prepared request or retry; it does not interrupt an active stream or tools. Preserve unrelated metadata during every update.
+
+**Consequences:** Interactive selection and fast argument forms are part of the first implementation. The list requires the read-only API in D-007; loading, failure, empty, and unavailable-current-profile states need explicit handling.
+
+## D-005 — Upstream synchronization policy
+
+**Date:** 2026-12-16
+
+**Status:** Proposed
+
+Use `dev` as the long-lived fork integration branch and short-lived feature branches for changes. Merge `upstream/dev` into `dev`; do not rebase or force-push a published integration branch. Keep implementation in fork-owned modules and minimize edits to upstream files.
+
+**Consequences:** Metadata persistence requires no database changes or `Session.Info` additions, and transport integration requires no AI or Rust API changes. The selector adds an isolated experimental list API and generated-client refresh. Expected small upstream touchpoints and the post-merge checklist are documented in `SESSION_PROXY.md`.
+
+## D-004 — Per-session proxy architecture
+
+**Date:** 2026-12-16
+
+**Status:** Proposed after source investigation
+
+- Store a namespaced proxy profile identifier in existing `Session.metadata`.
+- Keep named endpoints in a separate global `opencode-fork.json` file.
+- Resolve profiles in a Location-scoped Core module and use per-request Undici dispatchers with their matching fetch implementation.
+- Compose transport handling into `SessionModelRequest.options.http`; merge fetch init where the existing Bun timeout layer currently replaces it.
+- Use the existing HTTP path for proxied stateful model exchanges until WebSocket proxying is implemented.
+- Fail closed on unknown profiles and incompatible provider custom fetch implementations.
+- Cover model traffic first, then add explicit adapters for tools, MCP, shell, and other network paths.
+
+**Consequences:** Concurrent sessions can use different proxies without process-global mutation. The design requires no database, `Session.Info`, AI, or Rust API changes. The selector adds a narrow experimental list API and generated-client types. Bun compatibility, WebSocket fallback coverage, and media inheritance remain executable verification items listed in `SESSION_PROXY.md`.
+
+## D-003 — Documentation and session continuity
+
+**Date:** 2026-12-16
+
+**Status:** Accepted
+
+**Source:** User instruction
+
+- Think and write documentation in English; communicate with the user in Russian.
+- Use the root `AGENTS.md` fork section as the compact entry point for a fresh agent session.
+- Maintain `docs/fork/BACKLOG.md` and the fork section of `AGENTS.md` as evergreen documents.
+- Keep this decision log and update relevant documentation after every completed work phase.
+- Label verified facts, user-provided information, and hypotheses separately.
+
+**Consequences:** Root `AGENTS.md` receives only a small fork-specific section to limit upstream conflicts. Detailed project documentation lives under `docs/fork/`.
+
+## D-002 — Initial proxy targets
+
+**Date:** 2026-12-16
+
+**Status:** Accepted as configuration inputs; connectivity unverified
+
+**Source:** User-provided information
+
+| Name | Protocol | Endpoint |
+| --- | --- | --- |
+| Psiphon | SOCKS5 | `192.168.1.55:10808` |
+| Psiphon | HTTP/HTTPS | `192.168.1.55:18080` |
+| Proton via gost | SOCKS5 | `192.168.1.55:10809` |
+| Proton via gost | HTTP | `192.168.1.55:18081` |
+
+**Consequences:** The design must support both HTTP and SOCKS5 proxies and multiple named local-network endpoints. These entries are not yet verified runtime profiles and must not be treated as reachable until tested.
+
+## D-001 — Fork and upstream layout
+
+**Date:** 2026-12-16
+
+**Status:** Accepted and verified locally
+
+- Upstream: `https://github.com/anomalyco/opencode.git`
+- Fork/origin: `https://github.com/lagovi/opencode.git`
+- Default development branch: `dev`
+- The local clone retains full Git history for upstream synchronization.
+
+**Consequences:** Base fork work on `origin/dev`; fetch from `upstream` and assess every integration against the current upstream `dev`. Keep fork-specific implementation isolated and edits to upstream-owned files minimal.

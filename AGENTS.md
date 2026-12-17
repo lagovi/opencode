@@ -1,3 +1,17 @@
+## Fork Entry Point
+
+This repository is `lagovi/opencode`, forked from `anomalyco/opencode`. The default branch is `dev`; `origin` is the fork and `upstream` is the original repository. The initial fork feature is selecting an HTTP/HTTPS or SOCKS5 proxy per OpenCode session. Preserve a low-conflict upstream synchronization path by keeping fork-specific logic isolated and changes to upstream files minimal.
+
+Working agreement for every session:
+
+- Think and write documentation in English; communicate with the user in Russian.
+- Start here in a fresh session, then read the evergreen [backlog](docs/fork/BACKLOG.md), the [decision log](docs/fork/DECISIONS.md), and the [running/installation guide](docs/fork/RUNNING.md). Read the current [session proxy design](docs/fork/SESSION_PROXY.md), [session identity notes](docs/fork/SESSION_IDENTITY.md), and [session usage](docs/fork/SESSION_USAGE.md) when working on those features.
+- Update the relevant fork documentation after each completed work phase. Keep the backlog current and record significant decisions with their context and consequences.
+- Separate verified facts, user-provided information, and hypotheses in all design and investigation documents.
+- Treat `AGENTS.md` and `docs/fork/BACKLOG.md` as evergreen documents. Keep this section concise and link details instead of duplicating them.
+
+## Upstream Project Guidelines
+
 - After changing the public Protocol or Server `HttpApi`, run `bun run generate` from `packages/client` (it also regenerates the Rust client's API files in `packages/cli-rs`, which needs `rustfmt`). Do not edit generated client files directly.
 - Keep `@opencode/ai` (`packages/ai`) and `opencode-ai` (`packages/ai-rs`) in sync at all times; see `packages/ai/AGENTS.md` and `packages/ai-rs/AGENTS.md`.
 - Keep runtime dependencies directed from Schema to Core and Protocol, then from Core and Protocol to Server. Client runtime code may depend on Schema and Protocol but never Core or Server; `sdk` composes Client, Core, and Server.
