@@ -4305,6 +4305,12 @@ declare module "opencode:plugin" {
     sessionID: SessionID
   }>
 
+  export type SessionUsageInfo = {
+    since: number
+    requests: number
+    tokens: TokenUsageInfo
+  }
+
   export type SessionUsageUpdated = _Event1<"session.usage.updated", {
     sessionID: SessionID
     cost: MoneyUSD
@@ -5118,6 +5124,20 @@ declare module "opencode:plugin" {
           }
         }) => Promise<void>
       }
+      debug: {
+        session: {
+          regenerateSlug: (input: {
+            sessionID: string
+          }) => Promise<{
+            slug: string
+          }>
+          slug: (input: {
+            sessionID: string
+          }) => Promise<{
+            slug: string
+          }>
+        }
+      }
       file: {
         unwatch: (input: {
           location?: { directory?: string }
@@ -5495,6 +5515,10 @@ declare module "opencode:plugin" {
           timezone?: string
           tools?: "none" | "summary" | "detail"
         }) => Promise<SessionStatsInfo>
+        usage: (input: {
+          sessionID: string
+          from?: number
+        }) => Promise<SessionUsageInfo>
         wait: (input: {
           sessionID: string
         }) => Promise<void>

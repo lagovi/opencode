@@ -93,6 +93,8 @@ import type {
   SessionViewOutput,
   ExperimentalSessionStatsInput,
   ExperimentalSessionStatsOutput,
+  ExperimentalSessionUsageInput,
+  ExperimentalSessionUsageOutput,
   ExperimentalSessionImportInput,
   ExperimentalSessionImportOutput,
   ExperimentalSessionExportInput,
@@ -384,6 +386,10 @@ import type {
   VcsBranchListOutput,
   VcsDiffInput,
   VcsDiffOutput,
+  ExperimentalDebugSessionSlugInput,
+  ExperimentalDebugSessionSlugOutput,
+  ExperimentalDebugSessionRegenerateSlugInput,
+  ExperimentalDebugSessionRegenerateSlugOutput,
   DebugHeapDumpInput,
   DebugHeapDumpOutput,
   DebugLocationListOutput,
@@ -896,6 +902,14 @@ const EndpointExperimentalSessionStats =
       ),
     )
 
+const EndpointExperimentalSessionUsage = (raw: RawClient["server.session"]) => (input: ExperimentalSessionUsageInput) =>
+  preserveEffect<ExperimentalSessionUsageOutput>()(
+    raw["session.usage"]({ params: { sessionID: input["sessionID"] }, query: { from: input["from"] } }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
 const EndpointExperimentalSessionImport =
   (raw: RawClient["server.session"]) => (input: ExperimentalSessionImportInput) =>
     preserveEffect<ExperimentalSessionImportOutput>()(
@@ -1011,6 +1025,7 @@ const EndpointExperimentalSessionLog = (raw: RawClient["server.session"]) => (in
 
 const adaptGroupExperimentalSession = (raw: RawClient["server.session"]) => ({
   stats: EndpointExperimentalSessionStats(raw),
+  usage: EndpointExperimentalSessionUsage(raw),
   import: EndpointExperimentalSessionImport(raw),
   export: EndpointExperimentalSessionExport(raw),
   skill: EndpointExperimentalSessionSkill(raw),
@@ -2457,6 +2472,31 @@ const adaptGroupVcs = (raw: RawClient["server.vcs"]) => ({
   diff: EndpointVcsDiff(raw),
 })
 
+const EndpointExperimentalDebugSessionSlug =
+  (raw: RawClient["server.debug"]) => (input: ExperimentalDebugSessionSlugInput) =>
+    preserveEffect<ExperimentalDebugSessionSlugOutput>()(
+      raw["debug.session.slug"]({ params: { sessionID: input["sessionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalDebugSessionRegenerateSlug =
+  (raw: RawClient["server.debug"]) => (input: ExperimentalDebugSessionRegenerateSlugInput) =>
+    preserveEffect<ExperimentalDebugSessionRegenerateSlugOutput>()(
+      raw["debug.session.regenerateSlug"]({ params: { sessionID: input["sessionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const adaptGroupExperimentalDebug = (raw: RawClient["server.debug"]) => ({
+  session: {
+    slug: EndpointExperimentalDebugSessionSlug(raw),
+    regenerateSlug: EndpointExperimentalDebugSessionRegenerateSlug(raw),
+  },
+})
+
 const EndpointDebugHeapDump = (raw: RawClient["server.debug"]) => (input?: DebugHeapDumpInput) =>
   preserveEffect<DebugHeapDumpOutput>()(
     raw["debug.heapDump"]({ query: { directory: input?.["directory"] } }).pipe(Effect.mapError(mapClientError)),
@@ -2557,6 +2597,7 @@ const adaptClient = (raw: RawClient) => {
       integration: adaptGroupExperimentalIntegration(raw["server.integration"]),
       mcp: adaptGroupExperimentalMcp(raw["server.mcp"]),
       file: adaptGroupExperimentalFile(raw["server.fs"]),
+      debug: adaptGroupExperimentalDebug(raw["server.debug"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),

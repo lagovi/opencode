@@ -66,6 +66,7 @@ impl Client {
     endpoint!(" `PUT /api/session/:sessionID/environment` (`environment`)", session_environment, session_environment_call, empty, (), input: SessionEnvironmentInput);
     endpoint!(" `POST /api/session/:sessionID/view` (`view`)", session_view, session_view_call, empty, (), input: SessionViewInput);
     endpoint!(" `GET /api/experimental/session/stats` (`stats`)", experimental_session_stats, experimental_session_stats_call, data, ExperimentalSessionStatsOutput, input: ExperimentalSessionStatsInput);
+    endpoint!(" `GET /api/experimental/session/:sessionID/usage` (`usage`)", experimental_session_usage, experimental_session_usage_call, data, ExperimentalSessionUsageOutput, input: ExperimentalSessionUsageInput);
     endpoint!(" `POST /api/experimental/session/import` (`import`)", experimental_session_import, experimental_session_import_call, data, ExperimentalSessionImportOutput, input: ExperimentalSessionImportInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/export` (`export`)", experimental_session_export, experimental_session_export_call, data, ExperimentalSessionExportOutput, input: ExperimentalSessionExportInput);
     endpoint!(" `POST /api/experimental/session/:sessionID/skill` (`skill`)", experimental_session_skill, experimental_session_skill_call, empty, (), input: ExperimentalSessionSkillInput);
@@ -269,6 +270,8 @@ impl Client {
     endpoint!(" `GET /api/vcs/status` (`status`)", vcs_status, vcs_status_call, json, VcsStatusOutput, input: VcsStatusInput);
     endpoint!(" `GET /api/vcs/branch` (`branch.list`)", vcs_branch_list, vcs_branch_list_call, json, VcsBranchListOutput, input: VcsBranchListInput);
     endpoint!(" `GET /api/vcs/diff` (`diff`)", vcs_diff, vcs_diff_call, json, VcsDiffOutput, input: VcsDiffInput);
+    endpoint!(" `GET /api/experimental/debug/session/:sessionID/slug` (`session.slug`)", experimental_debug_session_slug, experimental_debug_session_slug_call, data, ExperimentalDebugSessionSlugOutput, input: ExperimentalDebugSessionSlugInput);
+    endpoint!(" `POST /api/experimental/debug/session/:sessionID/slug/regenerate` (`session.regenerateSlug`)", experimental_debug_session_regenerate_slug, experimental_debug_session_regenerate_slug_call, data, ExperimentalDebugSessionRegenerateSlugOutput, input: ExperimentalDebugSessionRegenerateSlugInput);
     endpoint!(" `POST /api/debug/heap-dump` (`heapDump`)", debug_heap_dump, debug_heap_dump_call, json, DebugHeapDumpOutput, input: DebugHeapDumpInput);
     endpoint!(
         " `GET /api/debug/location` (`location.list`)",

@@ -6,6 +6,18 @@ import type { Context } from "@opencode/plugin/tui/context"
 import { createSignal } from "solid-js"
 import { PromptFooter } from "../../src/feature-plugins/prompt/footer"
 
+const usage = {
+  experimental: {
+    session: {
+      usage: () =>
+        Promise.resolve({
+          requests: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+    },
+  },
+}
+
 test("prompt footer separates simultaneous subagent, shell, and usage status", async () => {
   const color = RGBA.fromInts(200, 200, 200)
   const subdued = RGBA.fromInts(100, 100, 100)
@@ -24,13 +36,13 @@ test("prompt footer separates simultaneous subagent, shell, and usage status", a
         id === "session.child.first" ? ["ctrl+j"] : id === "command.palette.show" ? ["ctrl+p"] : [],
       dispatch: (id: string, input?: string) => dispatched.push([id, input]),
     },
-    client: { rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
+    client: { ...usage, rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
     data: {
       on: () => () => {},
       session: {
         family: () => ["session", "child"],
         status: (id: string) => (id === "child" && activeSubagent() ? "running" : "idle"),
-        get: () => ({ id: "session", location: { directory: "/workspace" } }),
+        get: () => ({ id: "session", location: { directory: "/workspace" }, time: { created: 0 } }),
         cost: () => 1,
         message: { list: () => [] },
       },
@@ -101,13 +113,13 @@ test("prompt footer can hide details", async () => {
         return []
       },
     },
-    client: { rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
+    client: { ...usage, rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
     data: {
       on: () => () => {},
       session: {
         family: () => ["session"],
         status: () => "running",
-        get: () => ({ id: "session", location: { directory: "/workspace" } }),
+        get: () => ({ id: "session", location: { directory: "/workspace" }, time: { created: 0 } }),
         cost: () => 1,
         message: {
           list: () => [
@@ -173,13 +185,13 @@ test("prompt footer can hide shortcut hints", async () => {
         return []
       },
     },
-    client: { rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
+    client: { ...usage, rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
     data: {
       on: () => () => {},
       session: {
         family: () => ["session"],
         status: () => "idle",
-        get: () => ({ id: "session", location: { directory: "/workspace" } }),
+        get: () => ({ id: "session", location: { directory: "/workspace" }, time: { created: 0 } }),
         cost: () => 0,
         message: { list: () => [] },
       },
@@ -239,6 +251,7 @@ test("prompt footer shows the session's goal without its objective and opens it 
     keymap: { shortcuts: () => [] },
     ui: { dialog: { show: (render: unknown) => dialogs.push(render) }, toast: { show: () => {} } },
     client: {
+      ...usage,
       rpc: () => ({
         get: () => fetched,
         events: { on: (_name: string, handler: (typeof changed)[number]) => (changed.push(handler), () => {}) },
@@ -249,7 +262,7 @@ test("prompt footer shows the session's goal without its objective and opens it 
       session: {
         family: () => ["session"],
         status: () => "idle",
-        get: () => ({ id: "session", location: { directory: "/workspace" } }),
+        get: () => ({ id: "session", location: { directory: "/workspace" }, time: { created: 0 } }),
         cost: () => 0,
         message: { list: () => [] },
       },
@@ -306,10 +319,13 @@ function findText(node: Renderable, text: string): TextRenderable | undefined {
 test("prompt footer counts scripts, subagents with jobs, and shells and opens the subagents tab", async () => {
   const color = RGBA.fromInts(200, 200, 200)
   const dispatched: [string, string | undefined][] = []
-  const sessions: Record<string, { id: string; parentID?: string; location: { directory: string } }> = {
-    session: { id: "session", location: { directory: "/workspace" } },
-    child: { id: "child", parentID: "session", location: { directory: "/workspace" } },
-    running: { id: "running", parentID: "session", location: { directory: "/workspace" } },
+  const sessions: Record<
+    string,
+    { id: string; parentID?: string; location: { directory: string }; time: { created: number } }
+  > = {
+    session: { id: "session", location: { directory: "/workspace" }, time: { created: 0 } },
+    child: { id: "child", parentID: "session", location: { directory: "/workspace" }, time: { created: 0 } },
+    running: { id: "running", parentID: "session", location: { directory: "/workspace" }, time: { created: 0 } },
   }
   const context = {
     location: { directory: "/workspace" },
@@ -318,7 +334,7 @@ test("prompt footer counts scripts, subagents with jobs, and shells and opens th
       shortcuts: (id: string) => (id === "session.child.first" ? ["ctrl+j"] : []),
       dispatch: (id: string, input?: string) => dispatched.push([id, input]),
     },
-    client: { rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
+    client: { ...usage, rpc: () => ({ get: () => Promise.resolve(null), events: { on: () => () => {} } }) },
     data: {
       on: () => () => {},
       session: {

@@ -3095,6 +3095,24 @@ pub struct SessionStatsInfo {
 /// Output of `Client::experimental_session_stats`.
 pub type ExperimentalSessionStatsOutput = SessionStatsInfo;
 
+/// Input of `Client::experimental_session_usage`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalSessionUsageInput {
+    pub session_id: SessionID,
+    pub from: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionUsageInfo {
+    #[serde(serialize_with = "crate::ser::number")]
+    pub since: f64,
+    pub requests: i64,
+    pub tokens: TokenUsageInfo,
+}
+
+/// Output of `Client::experimental_session_usage`.
+pub type ExperimentalSessionUsageOutput = SessionUsageInfo;
+
 /// Input of `Client::experimental_session_import`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalSessionImportInput {
@@ -4818,6 +4836,27 @@ pub struct SessionRevertCommitted {
     pub data: SessionRevertCommittedData,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionSlugChangedData {
+    #[serde(rename = "sessionID")]
+    pub session_id: SessionID,
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionSlugChanged {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::SessionSlugChanged,
+    pub durable: SessionCreatedDurable,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: SessionSlugChangedData,
+}
+
 literal_enum! {
 SessionUsageRecordedDataSource {
     Title => "title",
@@ -4983,6 +5022,7 @@ pub enum SessionEventDurable {
     SessionRevertStaged(SessionRevertStaged),
     SessionRevertCleared(SessionRevertCleared),
     SessionRevertCommitted(SessionRevertCommitted),
+    SessionSlugChanged(SessionSlugChanged),
     SessionUsageRecorded(SessionUsageRecorded),
     SessionMessageContentUpdated(SessionMessageContentUpdated),
     /// A member this client does not know, kept as it arrived.
@@ -5045,6 +5085,7 @@ impl SessionEventDurable {
             Some("session.revert.staged") => raw.variant().map(Self::SessionRevertStaged),
             Some("session.revert.cleared") => raw.variant().map(Self::SessionRevertCleared),
             Some("session.revert.committed") => raw.variant().map(Self::SessionRevertCommitted),
+            Some("session.slug.changed") => raw.variant().map(Self::SessionSlugChanged),
             Some("session.usage.recorded") => raw.variant().map(Self::SessionUsageRecorded),
             Some("session.message.content.updated") => raw.variant().map(Self::SessionMessageContentUpdated),
             _ => raw.unknown().map(Self::Unknown),
@@ -5103,6 +5144,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.r#type.as_str(),
             Self::SessionRevertCleared(value) => value.r#type.as_str(),
             Self::SessionRevertCommitted(value) => value.r#type.as_str(),
+            Self::SessionSlugChanged(value) => value.r#type.as_str(),
             Self::SessionUsageRecorded(value) => value.r#type.as_str(),
             Self::SessionMessageContentUpdated(value) => value.r#type.as_str(),
             Self::Unknown(value) => value.get("type").and_then(serde_json::Value::as_str).unwrap_or_default(),
@@ -5159,6 +5201,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.id.as_str(),
             Self::SessionRevertCleared(value) => value.id.as_str(),
             Self::SessionRevertCommitted(value) => value.id.as_str(),
+            Self::SessionSlugChanged(value) => value.id.as_str(),
             Self::SessionUsageRecorded(value) => value.id.as_str(),
             Self::SessionMessageContentUpdated(value) => value.id.as_str(),
             Self::Unknown(value) => value.get("id").and_then(serde_json::Value::as_str).unwrap_or_default(),
@@ -5215,6 +5258,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.created,
             Self::SessionRevertCleared(value) => value.created,
             Self::SessionRevertCommitted(value) => value.created,
+            Self::SessionSlugChanged(value) => value.created,
             Self::SessionUsageRecorded(value) => value.created,
             Self::SessionMessageContentUpdated(value) => value.created,
             Self::Unknown(value) => value.get("created").and_then(serde_json::Value::as_f64).unwrap_or_default(),
@@ -5271,6 +5315,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.metadata.as_ref(),
             Self::SessionRevertCleared(value) => value.metadata.as_ref(),
             Self::SessionRevertCommitted(value) => value.metadata.as_ref(),
+            Self::SessionSlugChanged(value) => value.metadata.as_ref(),
             Self::SessionUsageRecorded(value) => value.metadata.as_ref(),
             Self::SessionMessageContentUpdated(value) => value.metadata.as_ref(),
             Self::Unknown(_) => None,
@@ -5327,6 +5372,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.durable.aggregate_id.as_str(),
             Self::SessionRevertCleared(value) => value.durable.aggregate_id.as_str(),
             Self::SessionRevertCommitted(value) => value.durable.aggregate_id.as_str(),
+            Self::SessionSlugChanged(value) => value.durable.aggregate_id.as_str(),
             Self::SessionUsageRecorded(value) => value.durable.aggregate_id.as_str(),
             Self::SessionMessageContentUpdated(value) => value.durable.aggregate_id.as_str(),
             Self::Unknown(value) => {
@@ -5385,6 +5431,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.durable.seq,
             Self::SessionRevertCleared(value) => value.durable.seq,
             Self::SessionRevertCommitted(value) => value.durable.seq,
+            Self::SessionSlugChanged(value) => value.durable.seq,
             Self::SessionUsageRecorded(value) => value.durable.seq,
             Self::SessionMessageContentUpdated(value) => value.durable.seq,
             Self::Unknown(value) => {
@@ -5443,6 +5490,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.durable.version,
             Self::SessionRevertCleared(value) => value.durable.version,
             Self::SessionRevertCommitted(value) => value.durable.version,
+            Self::SessionSlugChanged(value) => value.durable.version,
             Self::SessionUsageRecorded(value) => value.durable.version,
             Self::SessionMessageContentUpdated(value) => value.durable.version,
             Self::Unknown(value) => {
@@ -5501,6 +5549,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.location.as_ref(),
             Self::SessionRevertCleared(value) => value.location.as_ref(),
             Self::SessionRevertCommitted(value) => value.location.as_ref(),
+            Self::SessionSlugChanged(value) => value.location.as_ref(),
             Self::SessionUsageRecorded(value) => value.location.as_ref(),
             Self::SessionMessageContentUpdated(value) => value.location.as_ref(),
             Self::Unknown(_) => None,
@@ -5557,6 +5606,7 @@ impl SessionEventDurable {
             Self::SessionRevertStaged(value) => value.data.session_id.as_str(),
             Self::SessionRevertCleared(value) => value.data.session_id.as_str(),
             Self::SessionRevertCommitted(value) => value.data.session_id.as_str(),
+            Self::SessionSlugChanged(value) => value.data.session_id.as_str(),
             Self::SessionUsageRecorded(value) => value.data.session_id.as_str(),
             Self::SessionMessageContentUpdated(value) => value.data.session_id.as_str(),
             Self::Unknown(value) => {
@@ -5641,6 +5691,7 @@ impl SessionLogItem {
             | Some("session.revert.staged")
             | Some("session.revert.cleared")
             | Some("session.revert.committed")
+            | Some("session.slug.changed")
             | Some("session.usage.recorded")
             | Some("session.message.content.updated") => raw.variant().map(Self::Durable),
             Some("log.synced") => raw.variant().map(Self::LogSynced),
@@ -13665,6 +13716,28 @@ pub struct VcsDiffOutput {
     pub data: Vec<FileDiffInfo>,
 }
 
+/// Input of `Client::experimental_debug_session_slug`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalDebugSessionSlugInput {
+    pub session_id: SessionID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalDebugSessionSlugOutput {
+    pub slug: String,
+}
+
+/// Input of `Client::experimental_debug_session_regenerate_slug`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalDebugSessionRegenerateSlugInput {
+    pub session_id: SessionID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalDebugSessionRegenerateSlugOutput {
+    pub slug: String,
+}
+
 /// Input of `Client::debug_heap_dump`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DebugHeapDumpInput {
@@ -15977,25 +16050,25 @@ pub mod tag {
         SessionRetryScheduled = "session.retry.scheduled", SessionRevertCleared = "session.revert.cleared",
         SessionRevertCommitted = "session.revert.committed", SessionRevertStaged = "session.revert.staged",
         SessionShellEnded = "session.shell.ended", SessionShellStarted = "session.shell.started",
-        SessionSkillActivated = "session.skill.activated", SessionStatus = "session.status",
-        SessionStepEnded = "session.step.ended", SessionStepFailed = "session.step.failed",
-        SessionStepFirstToken = "session.step.first-token", SessionStepStarted = "session.step.started",
-        SessionStepStreamed = "session.step.streamed", SessionSynthetic = "session.synthetic",
-        SessionTextDelta = "session.text.delta", SessionTextEnded = "session.text.ended",
-        SessionTextStarted = "session.text.started", SessionToolCalled = "session.tool.called",
-        SessionToolDurable = "session.tool.durable", SessionToolFailed = "session.tool.failed",
-        SessionToolInputDelta = "session.tool.input.delta", SessionToolInputEnded = "session.tool.input.ended",
-        SessionToolInputStarted = "session.tool.input.started", SessionToolProgress = "session.tool.progress",
-        SessionToolSuccess = "session.tool.success", SessionUnarchived = "session.unarchived",
-        SessionUsageRecorded = "session.usage.recorded", SessionUsageUpdated = "session.usage.updated",
-        SessionViewed = "session.viewed", Shell = "shell", ShellCreated = "shell.created",
-        ShellDeleted = "shell.deleted", ShellExited = "shell.exited", Skill = "skill", SkillUpdated = "skill.updated",
-        Snapshot = "snapshot", Streaming = "streaming", String = "string", Subagent = "subagent", Summary = "summary",
-        Synthetic = "synthetic", System = "system", Text = "text", Through = "through", Tool = "tool",
-        TuiCommandExecute = "tui.command.execute", TuiPromptAppend = "tui.prompt.append",
-        TuiSessionSelect = "tui.session.select", TuiToastShow = "tui.toast.show", Unpaired = "unpaired", Uri = "uri",
-        Url = "url", User = "user", VcsBranchUpdated = "vcs.branch.updated", Video = "video", Webrtc = "webrtc",
-        WebsearchUpdated = "websearch.updated", Websocket = "websocket", WorktreeResolved = "worktree.resolved",
-        WorktreeUpdated = "worktree.updated",
+        SessionSkillActivated = "session.skill.activated", SessionSlugChanged = "session.slug.changed",
+        SessionStatus = "session.status", SessionStepEnded = "session.step.ended",
+        SessionStepFailed = "session.step.failed", SessionStepFirstToken = "session.step.first-token",
+        SessionStepStarted = "session.step.started", SessionStepStreamed = "session.step.streamed",
+        SessionSynthetic = "session.synthetic", SessionTextDelta = "session.text.delta",
+        SessionTextEnded = "session.text.ended", SessionTextStarted = "session.text.started",
+        SessionToolCalled = "session.tool.called", SessionToolDurable = "session.tool.durable",
+        SessionToolFailed = "session.tool.failed", SessionToolInputDelta = "session.tool.input.delta",
+        SessionToolInputEnded = "session.tool.input.ended", SessionToolInputStarted = "session.tool.input.started",
+        SessionToolProgress = "session.tool.progress", SessionToolSuccess = "session.tool.success",
+        SessionUnarchived = "session.unarchived", SessionUsageRecorded = "session.usage.recorded",
+        SessionUsageUpdated = "session.usage.updated", SessionViewed = "session.viewed", Shell = "shell",
+        ShellCreated = "shell.created", ShellDeleted = "shell.deleted", ShellExited = "shell.exited", Skill = "skill",
+        SkillUpdated = "skill.updated", Snapshot = "snapshot", Streaming = "streaming", String = "string",
+        Subagent = "subagent", Summary = "summary", Synthetic = "synthetic", System = "system", Text = "text",
+        Through = "through", Tool = "tool", TuiCommandExecute = "tui.command.execute",
+        TuiPromptAppend = "tui.prompt.append", TuiSessionSelect = "tui.session.select", TuiToastShow = "tui.toast.show",
+        Unpaired = "unpaired", Uri = "uri", Url = "url", User = "user", VcsBranchUpdated = "vcs.branch.updated",
+        Video = "video", Webrtc = "webrtc", WebsearchUpdated = "websearch.updated", Websocket = "websocket",
+        WorktreeResolved = "worktree.resolved", WorktreeUpdated = "worktree.updated",
     }
 }

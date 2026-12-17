@@ -17,7 +17,7 @@ import { Plugin } from "./plugin/service.js"
 import { PluginHooks } from "./plugin/hooks.js"
 import { Database } from "./database/database.js"
 import { SessionProjector } from "./session/projector.js"
-import { SessionMessageTable } from "./session/sql.js"
+import { SessionMessageTable, SessionTable } from "./session/sql.js"
 import { SessionBlob } from "./session/blob.js"
 import { SessionSchema } from "./session/schema.js"
 import { RelativePath } from "./schema.js"
@@ -149,6 +149,8 @@ export interface Interface {
     input: ForkInput,
   ) => Effect.Effect<SessionSchema.Info, NotFoundError | MessageNotFoundError | ForkEmptyError>
   readonly get: (sessionID: SessionSchema.ID) => Effect.Effect<SessionSchema.Info, NotFoundError>
+  readonly slug: (sessionID: SessionSchema.ID) => Effect.Effect<string, NotFoundError>
+  readonly regenerateSlug: (sessionID: SessionSchema.ID) => Effect.Effect<string, NotFoundError>
   readonly environment: (input: {
     readonly sessionID: SessionSchema.ID
     readonly variables?: SessionEnvironment.Variables
@@ -431,6 +433,24 @@ const layer = Layer.effect(
         return forked
       }),
       get: sessions.operations.get,
+      slug: Effect.fn("Session.slug")(function* (sessionID) {
+        yield* result.get(sessionID)
+        const row = yield* db
+          .select({ slug: SessionTable.slug })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, sessionID))
+          .get()
+          .pipe(Effect.orDie)
+        if (!row) return yield* new NotFoundError({ sessionID })
+        return row.slug
+      }),
+      regenerateSlug: Effect.fn("Session.regenerateSlug")(function* (sessionID) {
+        const current = yield* result.slug(sessionID)
+        let slug = Slug.create()
+        while (slug === current) slug = Slug.create()
+        yield* bus.publish(SessionEvent.SlugChanged, { sessionID, slug })
+        return slug
+      }),
       environment: Effect.fn("Session.environment")(function* (input) {
         yield* result.get(input.sessionID)
         if (input.variables !== undefined) yield* environments.set(input.sessionID, input.variables)

@@ -141,6 +141,7 @@ describe("public event manifest", () => {
         "session.skill.activated.1",
         "session.shell.started.1",
         "session.shell.ended.1",
+        "session.slug.changed.1",
         "session.step.started.1",
         "session.step.first-token.1",
         "session.step.streamed.1",
@@ -168,6 +169,7 @@ describe("public event manifest", () => {
     )
     expect(SessionEvent.DurableDefinitions).toEqual([
       ...SessionEvent.Definitions.filter((definition) => definition.durability === "durable"),
+      SessionEvent.SlugChanged,
       SessionEvent.UsageRecorded,
       SessionEvent.MessageContentUpdated,
     ])

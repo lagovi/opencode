@@ -99,6 +99,16 @@ export const Renamed = Event.durable({
 })
 export type Renamed = typeof Renamed.Type
 
+export const SlugChanged = Event.durable({
+  type: "session.slug.changed",
+  ...options,
+  schema: {
+    ...Base,
+    slug: Schema.String,
+  },
+})
+export type SlugChanged = typeof SlugChanged.Type
+
 export const MetadataUpdated = Event.durable({
   type: "session.metadata.updated",
   ...options,
@@ -737,6 +747,7 @@ export const Definitions = Event.inventory(
 // Internal and replay-only events are excluded from the public manifest.
 export const DurableDefinitions = Event.inventory(
   ...Definitions.filter((definition) => definition.durability === "durable"),
+  SlugChanged,
   UsageRecorded,
   MessageContentUpdated,
 )

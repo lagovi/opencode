@@ -1,10 +1,43 @@
 import { Location } from "@opencode/schema/location"
+import { Session } from "@opencode/schema/session"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
-import { InvalidRequestError, UnknownError } from "../errors.js"
+import { InvalidRequestError, SessionNotFoundError, UnknownError } from "../errors.js"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
 
+const SessionSlug = Schema.Struct({
+  data: Schema.Struct({ slug: Schema.String }),
+})
+
 export const DebugGroup = HttpApiGroup.make("server.debug")
+  .add(
+    HttpApiEndpoint.get("debug.session.slug", "/api/experimental/debug/session/:sessionID/slug", {
+      params: { sessionID: Session.ID },
+      success: SessionSlug,
+      error: SessionNotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.debug.session.slug",
+        summary: "Get session slug",
+        description:
+          "Read the generated internal slug for a session. Experimental: may change without compatibility guarantees.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("debug.session.regenerateSlug", "/api/experimental/debug/session/:sessionID/slug/regenerate", {
+      params: { sessionID: Session.ID },
+      success: SessionSlug,
+      error: SessionNotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.debug.session.regenerateSlug",
+        summary: "Regenerate session slug",
+        description:
+          "Generate and persist a fresh adjective-noun slug with the new-session generator, keeping the session ID and history unchanged. Experimental: may change without compatibility guarantees.",
+      }),
+    ),
+  )
   .add(
     HttpApiEndpoint.post("debug.heapDump", "/api/debug/heap-dump", {
       query: Schema.Struct({

@@ -621,6 +621,8 @@ export type UsageLimitsBudgetModel = { providerID: ProviderID; modelID: string; 
 
 export type SessionGenerateResponse = { data: { text: string; tokens: TokenUsageInfo; cost: MoneyUSD } }
 
+export type SessionUsageInfo = { since: number; requests: number; tokens: TokenUsageInfo }
+
 export type FileSystemEntry = { path: RelativePath; type: "file" | "directory" }
 
 export type SessionRevert = {
@@ -2090,6 +2092,16 @@ export type SessionRevertCommitted = {
   data: { sessionID: SessionID; to: SessionMessageID }
 }
 
+export type SessionSlugChanged = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "session.slug.changed"
+  durable: { aggregateID: string; seq: EventSeq; version: 1 }
+  location?: LocationRef
+  data: { sessionID: SessionID; slug: string }
+}
+
 export type SessionUsageRecorded = {
   id: EventID
   created: number
@@ -3553,6 +3565,7 @@ export type SessionEventDurable =
   | SessionRevertStaged
   | SessionRevertCleared
   | SessionRevertCommitted
+  | SessionSlugChanged
   | SessionUsageRecorded
   | SessionMessageContentUpdated
 
@@ -4575,6 +4588,10 @@ export type ExperimentalSessionStatsInput = {
 }
 
 export type ExperimentalSessionStatsOutput = { data: SessionStatsInfo }["data"]
+
+export type ExperimentalSessionUsageInput = { readonly sessionID: string; readonly from?: number | undefined }
+
+export type ExperimentalSessionUsageOutput = { data: SessionUsageInfo }["data"]
 
 export type ExperimentalSessionImportInput = {
   readonly info: {
@@ -5885,6 +5902,14 @@ export type VcsDiffInput = {
 }
 
 export type VcsDiffOutput = { location: LocationPublicRef; data: Array<FileDiffInfo> }
+
+export type ExperimentalDebugSessionSlugInput = { readonly sessionID: string }
+
+export type ExperimentalDebugSessionSlugOutput = { data: { slug: string } }["data"]
+
+export type ExperimentalDebugSessionRegenerateSlugInput = { readonly sessionID: string }
+
+export type ExperimentalDebugSessionRegenerateSlugOutput = { data: { slug: string } }["data"]
 
 export type DebugHeapDumpInput = { readonly directory?: string | undefined }
 

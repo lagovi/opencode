@@ -72,6 +72,7 @@ import { DialogUsage } from "./component/usage"
 import { DialogStatus } from "./component/dialog-status"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
+import { DialogSessionStats } from "./component/session-stats"
 import { DialogPair } from "./component/dialog-pair"
 import { DialogHighlights } from "./component/dialog-highlights"
 import { claim } from "./util/highlights"
@@ -1177,6 +1178,28 @@ function App() {
           dialog.replace(() => <DialogDebug />)
         },
         category: "System",
+      },
+      {
+        name: "session.slug",
+        title: "View session slug",
+        slash: { name: "session-slug" },
+        enabled: () => route.data.type === "session",
+        run: () => {
+          dialog.replace(() => <DialogDebug />)
+        },
+        category: "System",
+      },
+      {
+        name: "session.stats",
+        title: "View session usage",
+        slash: { name: "session-stats" },
+        enabled: () => route.data.type === "session",
+        run: () => {
+          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
+          if (!sessionID) return
+          dialog.replace(() => <DialogSessionStats sessionID={sessionID} />)
+        },
+        category: "Session",
       },
       {
         name: "theme.switch",

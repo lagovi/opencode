@@ -1,4 +1,5 @@
 import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { Session } from "@opencode/core/session"
 import { InvalidRequestError, UnknownError } from "@opencode/protocol/errors"
 import { Global } from "@opencode/util/global"
 import { HeapSnapshot } from "@opencode/util/heap-snapshot"
@@ -7,11 +8,37 @@ import { HttpApiBuilder } from "effect/http-api"
 import path from "node:path"
 import { Api } from "../api"
 import { requestRef } from "../location"
+import { missingSession } from "./session-error"
 
 export const DebugHandler = HttpApiBuilder.group(Api, "server.debug", (handlers) =>
   Effect.gen(function* () {
     const global = yield* Global.Service
+    const session = yield* Session.Service
     return handlers
+      .handle(
+        "debug.session.slug",
+        Effect.fnUntraced(function* (ctx) {
+          return {
+            data: {
+              slug: yield* session
+                .slug(ctx.params.sessionID)
+                .pipe(Effect.catchTag("Session.NotFoundError", missingSession)),
+            },
+          }
+        }),
+      )
+      .handle(
+        "debug.session.regenerateSlug",
+        Effect.fnUntraced(function* (ctx) {
+          return {
+            data: {
+              slug: yield* session
+                .regenerateSlug(ctx.params.sessionID)
+                .pipe(Effect.catchTag("Session.NotFoundError", missingSession)),
+            },
+          }
+        }),
+      )
       .handle(
         "debug.heapDump",
         Effect.fn("server.debug.heapDump")(function* (ctx) {

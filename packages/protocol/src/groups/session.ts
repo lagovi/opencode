@@ -5,6 +5,7 @@ import { Session } from "@opencode/schema/session"
 import { SessionAsset } from "@opencode/schema/session-asset"
 import { SessionContextUsage } from "@opencode/schema/session-context-usage"
 import { SessionStats } from "@opencode/schema/session-stats"
+import { SessionUsage } from "@opencode/schema/session-usage"
 import { TokenUsage } from "@opencode/schema/token-usage"
 import { Money } from "@opencode/schema/money"
 import { InstructionEntry } from "@opencode/schema/instruction-entry"
@@ -189,6 +190,25 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "experimental.session.stats",
           summary: "Get session statistics",
           description: "Aggregate local session activity, usage, and tool reliability for a time range.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.get("session.usage", "/api/experimental/session/:sessionID/usage", {
+        params: { sessionID: Session.ID },
+        query: Schema.Struct({
+          from: Schema.NumberFromString.pipe(Schema.optional).annotateKey({
+            description: "Start of the usage range in Unix milliseconds, inclusive. Defaults to session creation.",
+          }),
+        }),
+        success: Schema.Struct({ data: SessionUsage.Info }),
+        error: SessionNotFoundError,
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.usage",
+          summary: "Get usage for one session",
+          description:
+            "Count model requests and token usage for one session, optionally from a persisted trip-counter reset point.",
         }),
       ),
     )

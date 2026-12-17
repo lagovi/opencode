@@ -562,6 +562,21 @@ export type ExperimentalSessionStatsOperation<E = never> = (
   input?: ExperimentalSessionStatsInput,
 ) => Effect.Effect<ExperimentalSessionStatsOutput, E>
 
+export type ExperimentalSessionUsageInput = { readonly sessionID: Session.ID; readonly from?: number | undefined }
+export type ExperimentalSessionUsageOutput = {
+  readonly since: DateTime.Utc
+  readonly requests: number
+  readonly tokens: {
+    readonly input: number
+    readonly output: number
+    readonly reasoning: number
+    readonly cache: { readonly read: number; readonly write: number }
+  }
+}
+export type ExperimentalSessionUsageOperation<E = never> = (
+  input: ExperimentalSessionUsageInput,
+) => Effect.Effect<ExperimentalSessionUsageOutput, E>
+
 export type ExperimentalSessionImportInput = {
   readonly info: Session.Info
   readonly messages: ReadonlyArray<SessionMessage.Info>
@@ -1469,6 +1484,17 @@ export type ExperimentalSessionLogOutput =
           readonly id: Event.ID
           readonly created: number
           readonly metadata?: { readonly [x: string]: unknown } | undefined
+          readonly type: "session.slug.changed"
+          readonly durable: { readonly aggregateID: string; readonly seq: Event.Seq; readonly version: Event.Version }
+          readonly location?:
+            | { readonly directory: AbsolutePath; readonly workspaceID?: Workspace.ID | undefined }
+            | undefined
+          readonly data: { readonly sessionID: Session.ID; readonly slug: string }
+        }
+      | {
+          readonly id: Event.ID
+          readonly created: number
+          readonly metadata?: { readonly [x: string]: unknown } | undefined
           readonly type: "session.usage.recorded"
           readonly durable: { readonly aggregateID: string; readonly seq: Event.Seq; readonly version: Event.Version }
           readonly location?:
@@ -1509,6 +1535,7 @@ export type ExperimentalSessionLogOperation<E = never> = (
 
 export interface ExperimentalSessionApi<E = never> {
   readonly stats: ExperimentalSessionStatsOperation<E>
+  readonly usage: ExperimentalSessionUsageOperation<E>
   readonly import: ExperimentalSessionImportOperation<E>
   readonly export: ExperimentalSessionExportOperation<E>
   readonly skill: ExperimentalSessionSkillOperation<E>
@@ -3255,6 +3282,25 @@ export interface VcsApi<E = never> {
   readonly diff: VcsDiffOperation<E>
 }
 
+export type ExperimentalDebugSessionSlugInput = { readonly sessionID: Session.ID }
+export type ExperimentalDebugSessionSlugOutput = { readonly slug: string }
+export type ExperimentalDebugSessionSlugOperation<E = never> = (
+  input: ExperimentalDebugSessionSlugInput,
+) => Effect.Effect<ExperimentalDebugSessionSlugOutput, E>
+
+export type ExperimentalDebugSessionRegenerateSlugInput = { readonly sessionID: Session.ID }
+export type ExperimentalDebugSessionRegenerateSlugOutput = { readonly slug: string }
+export type ExperimentalDebugSessionRegenerateSlugOperation<E = never> = (
+  input: ExperimentalDebugSessionRegenerateSlugInput,
+) => Effect.Effect<ExperimentalDebugSessionRegenerateSlugOutput, E>
+
+export interface ExperimentalDebugApi<E = never> {
+  readonly session: {
+    readonly slug: ExperimentalDebugSessionSlugOperation<E>
+    readonly regenerateSlug: ExperimentalDebugSessionRegenerateSlugOperation<E>
+  }
+}
+
 export type DebugHeapDumpInput = { readonly directory?: string | undefined }
 export type DebugHeapDumpOutput = {
   readonly path: string
@@ -3632,6 +3678,7 @@ export interface AppApi<E = never> {
     readonly integration: ExperimentalIntegrationApi<E>
     readonly mcp: ExperimentalMcpApi<E>
     readonly file: ExperimentalFileApi<E>
+    readonly debug: ExperimentalDebugApi<E>
     readonly migration: ExperimentalMigrationApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>

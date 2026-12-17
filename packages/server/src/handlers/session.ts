@@ -8,6 +8,7 @@ import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Global } from "@opencode/util/global"
 import { SessionContextUsage } from "@opencode/core/session/context-usage"
 import { SessionStats } from "@opencode/core/session/stats"
+import { SessionTrip } from "@opencode/core/session/trip"
 import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { InstructionEntry } from "@opencode/core/session/instruction-entry"
@@ -121,6 +122,13 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 (error) => new InvalidCursorError({ message: error.message }),
               ),
             )
+        }),
+      )
+      .handle(
+        "session.usage",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          return { data: yield* SessionTrip.get(info, ctx.query.from) }
         }),
       )
       .handle(

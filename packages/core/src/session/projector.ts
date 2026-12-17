@@ -1069,6 +1069,8 @@ function projectSession(
       })
     case SessionEvent.Renamed.type:
       return setSession(db, event.data.sessionID, { title: event.data.title, time_updated: event.created })
+    case SessionEvent.SlugChanged.type:
+      return setSession(db, event.data.sessionID, { slug: event.data.slug, time_updated: event.created })
     case SessionEvent.MetadataUpdated.type:
       return Effect.gen(function* () {
         const existing = yield* SessionCwdStore.read(db, event.data.sessionID)

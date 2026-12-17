@@ -8,6 +8,9 @@ import { stringWidth } from "../../util/string-width"
 import { createGoal, GoalStatus } from "./goal"
 import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
 import { useConfig } from "../../config"
+import { createSessionStats } from "../../component/session-stats"
+import { TokenUsage } from "@opencode/schema/token-usage"
+import { Locale } from "../../util/locale"
 
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -23,6 +26,14 @@ export function PromptFooter(props: {
 }) {
   const dimensions = useTerminalDimensions()
   const [liveHovered, setLiveHovered] = createSignal(false)
+  const [usageHovered, setUsageHovered] = createSignal(false)
+  const sessionUsage = createSessionStats(() => props.sessionID, props.context)
+  const usageLabel = createMemo(() => {
+    if (!props.sessionID) return ""
+    const stats = sessionUsage.stats()
+    if (!stats) return sessionUsage.stats.error ? "usage unavailable" : "… req · … tokens"
+    return `${Locale.number(stats.requests)} req · ${Locale.number(TokenUsage.total(stats.tokens))} tokens`
+  })
   const counts = createMemo(() =>
     props.sessionID
       ? busyCounts({ data: props.context.data, sessionID: props.sessionID, location: props.context.location })
@@ -61,6 +72,21 @@ export function PromptFooter(props: {
       shortcuts: command ? [`${command} commands`] : [],
     })
   })
+
+  const usageView = () => (
+    <Show when={props.sessionID}>
+      <text
+        fg={usageHovered() ? props.context.theme.text.base : props.context.theme.text.muted}
+        wrapMode="none"
+        flexShrink={0}
+        onMouseOver={() => setUsageHovered(true)}
+        onMouseOut={() => setUsageHovered(false)}
+        onMouseUp={() => props.context.keymap.dispatch("session.stats")}
+      >
+        {usageLabel()}
+      </text>
+    </Show>
+  )
 
   return (
     <Switch>
@@ -113,17 +139,20 @@ export function PromptFooter(props: {
             </text>
           </Match>
         </Switch>
-        <Show when={props.showDetails && layout().shortcuts}>
-          <text
-            fg={interactive() ? props.context.theme.text.base : props.context.theme.text.action.primary.disabled}
-            attributes={interactive() ? 0 : TextAttributes.DIM}
-            wrapMode="none"
-            flexShrink={0}
-          >
-            {shortcut("command.palette.show")}{" "}
-            <span style={interactive() ? { fg: props.context.theme.text.muted } : {}}>commands</span>
-          </text>
-        </Show>
+        <box flexDirection="row" gap={2} flexShrink={0}>
+          <Show when={props.showDetails && layout().shortcuts}>
+            <text
+              fg={interactive() ? props.context.theme.text.base : props.context.theme.text.action.primary.disabled}
+              attributes={interactive() ? 0 : TextAttributes.DIM}
+              wrapMode="none"
+              flexShrink={0}
+            >
+              {shortcut("command.palette.show")}{" "}
+              <span style={interactive() ? { fg: props.context.theme.text.muted } : {}}>commands</span>
+            </text>
+          </Show>
+          {usageView()}
+        </box>
       </Match>
       <Match when={props.mode === "shell"}>
         <text fg={props.context.theme.text.base} flexShrink={0}>
@@ -132,6 +161,7 @@ export function PromptFooter(props: {
             {dimensions().width < 44 ? "shell" : "exit shell mode"}
           </span>
         </text>
+        {usageView()}
       </Match>
     </Switch>
   )

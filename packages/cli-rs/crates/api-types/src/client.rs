@@ -543,6 +543,16 @@ pub fn experimental_session_stats(input: &ExperimentalSessionStatsInput) -> Call
     call
 }
 
+/// `GET /api/experimental/session/:sessionID/usage` (`usage`)
+pub fn experimental_session_usage(input: &ExperimentalSessionUsageInput) -> Call<ExperimentalSessionUsageOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/session/{}/usage", call.param(&input.session_id));
+    if let Some(value) = &input.from {
+        call.query("from", value);
+    }
+    call
+}
+
 /// `POST /api/experimental/session/import` (`import`)
 pub fn experimental_session_import(input: &ExperimentalSessionImportInput) -> Call<ExperimentalSessionImportOutput> {
     let mut call =
@@ -2486,6 +2496,24 @@ pub fn vcs_diff(input: &VcsDiffInput) -> Call<VcsDiffOutput> {
     call
 }
 
+/// `GET /api/experimental/debug/session/:sessionID/slug` (`session.slug`)
+pub fn experimental_debug_session_slug(
+    input: &ExperimentalDebugSessionSlugInput,
+) -> Call<ExperimentalDebugSessionSlugOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/debug/session/{}/slug", call.param(&input.session_id));
+    call
+}
+
+/// `POST /api/experimental/debug/session/:sessionID/slug/regenerate` (`session.regenerateSlug`)
+pub fn experimental_debug_session_regenerate_slug(
+    input: &ExperimentalDebugSessionRegenerateSlugInput,
+) -> Call<ExperimentalDebugSessionRegenerateSlugOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/debug/session/{}/slug/regenerate", call.param(&input.session_id));
+    call
+}
+
 /// `POST /api/debug/heap-dump` (`heapDump`)
 pub fn debug_heap_dump(input: &DebugHeapDumpInput) -> Call<DebugHeapDumpOutput> {
     let mut call = Call::new("POST", "/api/debug/heap-dump".to_owned(), Reply::Json, 200, &[400, 401, 500]);
@@ -2874,6 +2902,13 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 project: field(input, "project")?,
                 timezone: field(input, "timezone")?,
                 tools: field(input, "tools")?,
+            })
+            .cast())
+        })()),
+        "experimental.session.usage" => Some((|| {
+            Ok(experimental_session_usage(&ExperimentalSessionUsageInput {
+                session_id: field(input, "sessionID")?,
+                from: field(input, "from")?,
             })
             .cast())
         })()),
@@ -3841,6 +3876,18 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 base: field(input, "base")?,
                 context: field(input, "context")?,
                 untracked: field(input, "untracked")?,
+            })
+            .cast())
+        })()),
+        "experimental.debug.session.slug" => Some((|| {
+            Ok(experimental_debug_session_slug(&ExperimentalDebugSessionSlugInput {
+                session_id: field(input, "sessionID")?,
+            })
+            .cast())
+        })()),
+        "experimental.debug.session.regenerateSlug" => Some((|| {
+            Ok(experimental_debug_session_regenerate_slug(&ExperimentalDebugSessionRegenerateSlugInput {
+                session_id: field(input, "sessionID")?,
             })
             .cast())
         })()),

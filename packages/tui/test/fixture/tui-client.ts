@@ -137,6 +137,14 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/api/session") return json({ data: [], cursor: {} })
     if (url.pathname === "/api/config") return json([])
     if (url.pathname === "/api/session/active") return json({ data: {} })
+    if (request.method === "GET" && /^\/api\/experimental\/session\/[^/]+\/usage$/.test(url.pathname))
+      return json({
+        data: {
+          since: Number(url.searchParams.get("from") ?? 0),
+          requests: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+      })
     if (request.method === "POST" && /^\/api\/session\/[^/]+\/model$/.test(url.pathname))
       return new Response(null, { status: 204 })
     if (url.pathname === "/api/permission/request")

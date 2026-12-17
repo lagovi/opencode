@@ -87,6 +87,8 @@ import type {
   SessionViewOutput,
   ExperimentalSessionStatsInput,
   ExperimentalSessionStatsOutput,
+  ExperimentalSessionUsageInput,
+  ExperimentalSessionUsageOutput,
   ExperimentalSessionImportInput,
   ExperimentalSessionImportOutput,
   ExperimentalSessionExportInput,
@@ -388,6 +390,10 @@ import type {
   VcsBranchListOutput,
   VcsDiffInput,
   VcsDiffOutput,
+  ExperimentalDebugSessionSlugInput,
+  ExperimentalDebugSessionSlugOutput,
+  ExperimentalDebugSessionRegenerateSlugInput,
+  ExperimentalDebugSessionRegenerateSlugOutput,
   DebugHeapDumpInput,
   DebugHeapDumpOutput,
   DebugLocationListOutput,
@@ -1155,6 +1161,18 @@ export function make(options: ClientOptions) {
               },
               successStatus: 200,
               declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        usage: (input: ExperimentalSessionUsageInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalSessionUsageOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/session/${encodeURIComponent(input.sessionID)}/usage`,
+              query: { from: input["from"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
               empty: false,
             },
             requestOptions,
@@ -2409,6 +2427,32 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+      },
+      debug: {
+        session: {
+          slug: (input: ExperimentalDebugSessionSlugInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalDebugSessionSlugOutput }>(
+              {
+                method: "GET",
+                path: `/api/experimental/debug/session/${encodeURIComponent(input.sessionID)}/slug`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+          regenerateSlug: (input: ExperimentalDebugSessionRegenerateSlugInput, requestOptions?: RequestOptions) =>
+            request<{ readonly data: ExperimentalDebugSessionRegenerateSlugOutput }>(
+              {
+                method: "POST",
+                path: `/api/experimental/debug/session/${encodeURIComponent(input.sessionID)}/slug/regenerate`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404],
+                empty: false,
+              },
+              requestOptions,
+            ).then((value) => value.data),
+        },
       },
       migration: {
         v1: {
