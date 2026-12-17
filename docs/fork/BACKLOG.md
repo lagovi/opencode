@@ -32,6 +32,7 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Completed
 
+- Added `install-fork`: dependency installation, native build, `opencodefork` command installation, and PATH setup through the upstream installer; focused tests and a complete isolated Linux x64 installation passed. See `RUNNING.md` and D-010.
 - Implemented persistent per-session request/token totals, `/session-stats` details, and metadata-backed manual reset with `r`; Core/HTTP/TUI tests and repository-wide checks passed on `session-stats`. See `SESSION_USAGE.md` and D-009.
 - Implemented `/session-slug` and Debug-dialog slug inspection/regeneration with durable persistence, experimental APIs, generated clients, and Core/HTTP/TUI tests; repository-wide lint and type checks passed on `session-slug`. See `SESSION_IDENTITY.md` and D-008.
 - Confirmed the built-in TUI slash-command and `DialogSelect` mechanisms; specified hot profile switching and interactive selection through `/proxy`.

@@ -8,7 +8,7 @@ Instructions for running `lagovi/opencode` from the `session-stats` branch.
 - The branch contains session-slug debugging/regeneration and persistent request/token statistics with manual reset. Per-session proxying remains a design task in `SESSION_PROXY.md`.
 - The implementation is in shared Schema, Core, Protocol, Server, Client, CLI/TUI, and generated Rust API code. It is not Linux-specific.
 - The build script defines targets for Linux, macOS, and Windows on x64 and ARM64, including Linux musl and x64 baseline variants.
-- Verification was performed on **Linux x64** with Bun `1.4.4`. A local headless build succeeded and the resulting executable reported `opencode v0.0.0-session-stats-202612170246`. macOS, Windows, ARM64, and musl artifacts have not been built or tested in this fork session.
+- Verification was performed on **Linux x64** with Bun `1.4.4`. Local headless builds succeeded and the resulting executables reported branch-specific development versions. macOS, Windows, ARM64, and musl artifacts have not been built or tested in this fork session.
 - `packages/desktop` (OpenCode Rune) has no fork-specific UI changes. The commands below use the V2 terminal interface.
 
 The version embedded in a development binary identifies the branch and build time; it is not the npm package version. The public `@opencode/cli` npm package does not contain these fork changes.
@@ -45,38 +45,49 @@ cd /home/uzzzver/Projects/opencode-fork
 
 ## Install on a Remote Machine
 
-Use a machine supported by the build script and install Git and Bun 1.4.4. Then clone the published feature branch:
+Install Git and Bun 1.4.4, then clone the published feature branch:
 
 ```sh
 git clone --branch session-stats --single-branch https://github.com/lagovi/opencode.git
 cd opencode
-bun install --frozen-lockfile
 ```
 
-For development or repeated source-based use, launch it with:
+Run the fork installer from Bash on Linux/macOS or Git Bash on Windows:
 
 ```sh
+./install-fork
+```
+
+The installer installs dependencies, builds the current platform, copies the executable to `$HOME/.opencode/bin/opencodefork`, and adds that directory to the shell configuration when needed. It uses the existing OpenCode installer for PATH handling. The separate command name preserves an existing `opencode` installation and does not create the upstream `opencode2` shim.
+
+Open a new terminal if the current shell does not yet include the install directory in `PATH`, then run the command from any project directory:
+
+```sh
+opencodefork --version
+cd /path/to/project
+opencodefork
+```
+
+To install an already built executable without rebuilding:
+
+```sh
+./install-fork --binary packages/cli/dist/cli-linux-x64/bin/opencode
+```
+
+Use the path for the actual target. For development without installing the command, use the source entrypoint instead:
+
+```sh
+bun install --frozen-lockfile
 bun run dev /path/to/project
 ```
 
-For a standalone headless CLI/TUI executable, build the native target:
+For a standalone headless CLI/TUI executable without installing it, build the native target directly:
 
 ```sh
 bun run --cwd packages/cli script/build.ts --single --skip-web-ui
 ```
 
 `--single` selects the current OS and architecture. `--skip-web-ui` omits the separate Rune web assets; the terminal interface and fork server functionality are included.
-
-On a remote **Linux x64 glibc** machine, install the result as a separate command:
-
-```sh
-install -Dm755 packages/cli/dist/cli-linux-x64/bin/opencode "$HOME/.local/bin/opencode-fork"
-export PATH="$HOME/.local/bin:$PATH"
-opencode-fork --version
-opencode-fork /path/to/project
-```
-
-The separate `opencode-fork` name avoids replacing an existing `opencode` installation. Add the `PATH` export to the shell startup file for future login shells. For Linux ARM64, use `cli-linux-arm64` instead; for musl systems, build with the matching target below.
 
 ## Build Targets
 
@@ -105,4 +116,8 @@ These entries are supported build-script targets, not a claim that every artifac
 
 ## Verification Boundary
 
-Focused Core, Protocol, Server, and TUI tests, generated-client checks, Rust formatting, and the repository-wide lint/type checks passed on Linux x64. The standalone binary was built and its `--version` command was exercised. A separately installed background server and interactive end-to-end provider requests through that binary have not been tested.
+Focused Core, Protocol, Server, and TUI tests, generated-client checks, Rust formatting, and the repository-wide lint/type checks passed on Linux x64. The standalone binary was built and its `--version` command was exercised.
+
+The fork installer test passed ten consecutive runs with an isolated home directory. A complete `./install-fork` run also installed dependencies, built the binary, updated an isolated `.bashrc`, and successfully invoked `opencodefork --version` from `/tmp` after loading that configuration.
+
+A separately installed background server and interactive end-to-end provider requests through the binary have not been tested.

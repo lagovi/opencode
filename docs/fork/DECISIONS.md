@@ -2,6 +2,18 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-010 — Install the fork as opencodefork
+
+**Date:** 2026-12-17
+
+**Status:** Implemented; focused and complete isolated installation checks passed
+
+**Source:** User requirement and verified upstream installer behavior
+
+Add a fork-owned `install-fork` Bash entrypoint that installs dependencies, builds the current platform, and delegates local-binary installation to the existing upstream `install` script. Allow that script to override the destination command through `OPENCODE_INSTALL_APP`; its default remains `opencode`. Install the fork as `opencodefork` and skip the upstream `opencode2` compatibility shim for renamed installations.
+
+**Consequences:** After cloning, `./install-fork` creates `$HOME/.opencode/bin/opencodefork` and uses the established shell-configuration logic for PATH. An existing `opencode` command is preserved. The integration keeps only small generic changes in the upstream installer. Linux x64 is verified; macOS and Git Bash on Windows use the same paths but remain unverified.
+
 ## D-009 — Session usage as a durable trip-counter view
 
 **Date:** 2026-12-17

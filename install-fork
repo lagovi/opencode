@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$ROOT"
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    cat <<EOF
+OpenCode Fork Installer
+
+Usage:
+    ./install-fork [--no-modify-path]
+    ./install-fork --binary <path> [--no-modify-path]
+
+Without --binary, installs dependencies and builds the current platform before
+installing the executable as opencodefork in \$HOME/.opencode/bin.
+EOF
+    exit 0
+fi
+
+if [[ "${1:-}" == "--binary" ]]; then
+    if [[ -z "${2:-}" ]]; then
+        echo "Error: --binary requires a path argument" >&2
+        exit 1
+    fi
+    binary_path=$2
+    shift 2
+else
+    if ! command -v bun >/dev/null 2>&1; then
+        echo "Error: Bun 1.4.4 or newer is required to build opencodefork." >&2
+        exit 1
+    fi
+    bun install --frozen-lockfile
+    bun run --cwd packages/cli script/build.ts --single --skip-web-ui
+
+    candidates=("$ROOT"/packages/cli/dist/cli-*/bin/opencode "$ROOT"/packages/cli/dist/cli-*/bin/opencode.exe)
+    binary_path=""
+    for candidate in "${candidates[@]}"; do
+        if [[ -f "$candidate" ]]; then
+            if [[ -n "$binary_path" ]]; then
+                echo "Error: Multiple built executables found; pass --binary explicitly." >&2
+                exit 1
+            fi
+            binary_path=$candidate
+        fi
+    done
+    if [[ -z "$binary_path" ]]; then
+        echo "Error: The build completed without producing an executable." >&2
+        exit 1
+    fi
+fi
+
+OPENCODE_INSTALL_APP=opencodefork "$ROOT/install" --binary "$binary_path" "$@"
