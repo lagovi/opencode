@@ -400,6 +400,8 @@ import type {
   WebsearchProvidersOutput,
   WebsearchQueryInput,
   WebsearchQueryOutput,
+  ExperimentalProxyListInput,
+  ExperimentalProxyListOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -2542,6 +2544,13 @@ const adaptGroupWebsearch = (raw: RawClient["server.websearch"]) => ({
   query: EndpointWebsearchQuery(raw),
 })
 
+const EndpointExperimentalProxyList = (raw: RawClient["server.proxy"]) => (input?: ExperimentalProxyListInput) =>
+  preserveEffect<ExperimentalProxyListOutput>()(
+    raw["proxy.list"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const adaptGroupExperimentalProxy = (raw: RawClient["server.proxy"]) => ({ list: EndpointExperimentalProxyList(raw) })
+
 const EndpointExperimentalUsageLimits = (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageLimitsInput) =>
   preserveEffect<ExperimentalUsageLimitsOutput>()(
     raw["usage.limits"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
@@ -2599,6 +2608,7 @@ const adaptClient = (raw: RawClient) => {
       file: adaptGroupExperimentalFile(raw["server.fs"]),
       debug: adaptGroupExperimentalDebug(raw["server.debug"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
+      proxy: adaptGroupExperimentalProxy(raw["server.proxy"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),

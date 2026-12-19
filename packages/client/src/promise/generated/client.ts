@@ -404,6 +404,8 @@ import type {
   WebsearchProvidersOutput,
   WebsearchQueryInput,
   WebsearchQueryOutput,
+  ExperimentalProxyListInput,
+  ExperimentalProxyListOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -2468,6 +2470,20 @@ export function make(options: ClientOptions) {
               requestOptions,
             ),
         },
+      },
+      proxy: {
+        list: (input?: ExperimentalProxyListInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalProxyListOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/proxy`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
       },
       usage: {
         limits: (input?: ExperimentalUsageLimitsInput, requestOptions?: RequestOptions) =>

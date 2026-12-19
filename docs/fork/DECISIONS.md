@@ -2,6 +2,37 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-012 — Per-session proxy implementation
+
+**Date:** 2026-12-19
+
+**Status:** Implemented for model traffic; live proxy and real endpoint verification pending
+
+**Source:** User requirement and D-004/D-007 implementation
+
+Implemented the proposed per-session proxy design:
+
+- Profiles live in `<Global.config>/opencode-fork.json` under `proxies.<id>.url`, validated on every lookup; only `http:`, `https:`, `socks5:`, and `socks:` are accepted, `default` is reserved, and URL userinfo is stripped from `list` output.
+- Selection is stored as `session.metadata["opencode-fork.proxyProfile"]`; Core resolves it before each prepared model request and fails closed with `AIError.ProviderConfiguration` for unknown/invalid profiles, unavailable proxy service, or providers with a custom `model.fetch`.
+- `SessionProxy` is a Location-scoped Core service that caches Undici `ProxyAgent` dispatchers per canonical URL and TLS tuple and closes them with the Location. Node uses the deep `undici/index.js` import (`ProxyAgent` + matching `fetch`); workerd gets a fail-closed stub through the `#proxy-agent` conditional import.
+- `SessionModelRequest` composes a proxy middleware into `options.http`, wrapping existing plugin HTTP hooks; when a proxy is active the stateful WebSocket option is omitted so the existing HTTP path is used. Client certificates are passed to `ProxyAgent.requestTls` and the redirect policy remains fail-closed.
+- `withoutBunTimeout` in `packages/core/src/effect/app-node-platform.ts` now merges `{ timeout: false }` into existing `FetchHttpClient.RequestInit` instead of overwriting it.
+- The read-only endpoint `GET /api/experimental/proxy` (`experimental.proxy.list`) returns redacted profiles through a Location-scoped Protocol group and Server handler; clients were regenerated.
+
+**Consequences:** Model requests in a session with a profile use only the configured proxy; there is no direct fallback. Tools, MCP, shell, `webfetch`, Code Mode `fetch`, realtime/voice WebSockets, and the CLI `--proxy` creation flag remain outside this implementation. Live transport, concurrent isolation, and the four real Psiphon/Proton endpoints still need executable verification; see `SESSION_PROXY.md` and `BACKLOG.md`.
+
+## D-011 — Fork session commands stay visible on home
+
+**Date:** 2026-12-19
+
+**Status:** Implemented; TUI tests passed
+
+**Source:** User report that fork commands were not visible or working, and verified TUI command filtering
+
+`/session-slug` and `/session-stats` were registered with `enabled: () => route.data.type === "session"`, so on the home route they were filtered out of the reachable command list. Remove `enabled` from both commands and the new `/proxy` command, and check the route inside `run`, showing a warning toast "Open a session first" when no session is open. `/proxy` is a local `KeymapCommand` with `slash: { name: "proxy", arguments: true }`, a `DialogSelect` selector for `/proxy`, direct `/proxy <profile>`, and `/proxy default` to remove only the fork metadata key while preserving unrelated metadata.
+
+**Consequences:** All fork commands are discoverable from the home screen and palette; commands that need a session explain the requirement instead of silently disappearing. Command execution does not depend on the current route, so switching tabs while a dialog is open does not hide the command.
+
 ## D-010 — Install the fork as opencodefork
 
 **Date:** 2026-12-17

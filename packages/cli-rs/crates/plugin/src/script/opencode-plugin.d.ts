@@ -3134,6 +3134,11 @@ declare module "opencode:plugin" {
 
   export type ProviderUpdated = _Event1<"provider.updated", unknown>
 
+  export type ProxyProfile = {
+    id: string
+    url: string
+  }
+
   export type Pty = {
     id: PtyID
     title: string
@@ -5384,6 +5389,14 @@ declare module "opencode:plugin" {
           }
           title?: string | null
         }) => Promise<PersistentPtyInfo>
+      }
+      proxy: {
+        list: (input?: {
+          location?: { directory?: string }
+        }) => Promise<{
+          location: LocationPublicRef
+          data: ProxyProfile[]
+        }>
       }
       push: {
         device: {

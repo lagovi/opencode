@@ -23,6 +23,7 @@ import { ReferenceHandler } from "./handlers/reference"
 import { LocationHandler } from "./handlers/location"
 import { IntegrationHandler } from "./handlers/integration"
 import { WebSearchHandler } from "./handlers/websearch"
+import { ProxyHandler } from "./handlers/proxy"
 import { UsageHandler } from "./handlers/usage"
 import { FlagHandler } from "./handlers/flag"
 import { McpHandler } from "./handlers/mcp"
@@ -50,6 +51,7 @@ export const handlers = Layer.mergeAll(
   ProviderHandler,
   IntegrationHandler,
   WebSearchHandler,
+  ProxyHandler,
   UsageHandler,
   FlagHandler,
   McpHandler,

@@ -2,7 +2,7 @@
 
 Living architecture document for selecting an outbound proxy per OpenCode session.
 
-**Status:** Recommended design; implementation has not started.
+**Status:** Implemented for model traffic on branch `session-stats` (upstream baseline `a35f0dc445`). Real Psiphon/Proton endpoints remain unverified; see "Verified Implementation" and "Hypotheses Requiring Executable Verification".
 
 **Upstream baseline:** `a35f0dc445` on `dev`.
 
@@ -157,6 +157,36 @@ Selector behavior:
 The command is accepted while a session is busy. Metadata updates take effect immediately, and the next prepared model request or retry resolves the new profile. An already active HTTP stream and its established connection continue; the command does not interrupt model output or running tools. Core reports unknown or unavailable profiles without direct fallback.
 
 One-off URL input and automatic interruption/retry are separate enhancements.
+
+## Verified Implementation (branch `session-stats`)
+
+**Verified by code inspection, type checks, and automated tests:**
+
+- Schema: `packages/schema/src/proxy.ts` defines `Proxy.Profile` (`{ id, url }`) and `Proxy.MetadataKey = "opencode-fork.proxyProfile"`; exported from `@opencode/schema`.
+- Core service: `packages/core/src/session/proxy.ts` exports `SessionProxy.Service`/`node` (Location node, deps `FSUtil.node`, `Global.node`). It reads `<Global.config>/opencode-fork.json` on every `list`/`resolve` call, accepts `http:`, `https:`, `socks5:`, `socks:`, rejects paths/queries/fragments, rejects the reserved name `default`, sorts profiles by id, redacts URL userinfo for `list`, and caches one Undici `ProxyAgent` per canonical URL + TLS tuple with a Location-scoped finalizer that closes them.
+- Node runtime adapter: `packages/core/src/session/proxy-agent.ts` uses the deep `undici/index.js` import (`ProxyAgent` + matching `fetch`) and passes client certificates through `requestTls`. `#proxy-agent` conditional import maps `workerd` to a stub (`proxy-agent.workerd.ts`) that fails closed with a descriptive error; `bun run probe:workerd` succeeds in `packages/server`.
+- Transport composition: `packages/core/src/session/proxy-transport.ts` builds the request middleware: it reads `AI.CurrentTls`, obtains the dispatcher from `SessionProxy.Service.agent`, merges `FetchHttpClient.RequestInit` (`timeout:false` from `withoutBunTimeout`, `redirect` policy for TLS), and sends through Undici fetch. `SessionModelRequest` resolves the profile from `session.metadata[Proxy.MetadataKey]` before building the request, fails with `AIError.ProviderConfiguration` for missing/invalid profile, missing proxy service, or `model.fetch !== undefined` (fail-closed, no direct fallback), wraps plugin HTTP hooks around the proxy sender, and omits the stateful WebSocket option while a proxy is active.
+- Shared HTTP layer: `packages/core/src/effect/app-node-platform.ts` `withoutBunTimeout` now merges `{ timeout: false }` into any existing `FetchHttpClient.RequestInit` instead of replacing it.
+- Protocol/Server: `packages/protocol/src/groups/proxy.ts` defines group `server.proxy`, endpoint `GET /api/experimental/proxy` (`proxy.list`, OpenAPI id `experimental.proxy.list`, `LocationQuery`, `Location.response(Schema.Array(Proxy.Profile))`, error `ServiceUnavailableError`). `packages/server/src/handlers/proxy.ts` adapts `SessionProxy.Service.list`; registered in `packages/server/src/handlers.ts`.
+- Generated clients: `bun run generate` in `packages/client` (after `bun run generate` in `packages/protocol`) updated TypeScript and Rust clients; the promise client exposes `client.api.experimental.proxy.list({ location })` returning `{ location, data }`.
+- TUI: `packages/tui/src/component/session-proxy.tsx` implements `/proxy` (DialogSelect with `Default` + profiles, current marker, loading/locked, error, empty, unavailable-current states) and `/proxy <profile>` / `/proxy default` (read-merge-write metadata preserving unrelated keys, toast on success/failure, no update on unknown profile). `packages/tui/src/app.tsx` registers `session.proxy` (`slash: { name: "proxy", arguments: true }`) and removes the `enabled` filter from `session.slug`/`session.stats`; those commands now show a warning toast when no session is open, so all three are visible on the home screen.
+- Tests added and passing:
+  - `packages/core/test/session-proxy.test.ts` — config parsing, redaction, fail-closed errors, agent caching/close (4 tests).
+  - `packages/core/test/session-model-request-proxy.test.ts` — no-profile pass-through, unknown profile, malformed metadata, custom `model.fetch`, proxy middleware and WebSocket omission (4 tests).
+  - `packages/server/test/proxy.test.ts` — endpoint list/redaction and 503 on invalid config (2 tests).
+  - `packages/tui/test/session-proxy.test.tsx` — home visibility, selector selection + metadata preservation, direct `/proxy <profile>`, `/proxy default`, unknown profile (4 tests).
+  - Existing fork tests still pass: `session-stats`, `session-slug` (TUI), `session-usage`, `debug-session-slug` (server), `session-model-request-hooks` (core).
+- Type checks passed: `bun run typecheck` in `packages/core`, `packages/server`, `packages/tui`; `packages/protocol` experimental identifier test passed; `probe:workerd` passed.
+
+**Not yet verified (hypotheses / pending executable checks):**
+
+- Live HTTP/HTTPS/SOCKS5 streaming through a real local proxy fixture (including CONNECT and TLS) and through the four user-supplied Psiphon/Proton endpoints.
+- Real provider flows (primary, retry, compaction, title, generate, provider media) through a proxy; only preparation/middleware selection is covered by unit tests.
+- Concurrent sessions with different proxies and a direct session at the same time.
+- `model.fetch` fail-closed covers providers with custom fetch; compatibility adapters are still deferred.
+- CLI `--proxy <profile>` creation flag is not implemented; selection works through session metadata and the TUI.
+- WebSocket proxying and non-model traffic (tools, MCP, shell, webfetch, Code Mode fetch) are not proxied.
+- Bun runtime selection of the `#proxy-agent` default (undici) branch was exercised only by the core tests running under Bun 1.4.4 (agent creation, not an actual request through it).
 
 ## Rejected or Deferred Alternatives
 

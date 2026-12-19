@@ -73,6 +73,10 @@
       "node": "./src/effect/client-tls/client-tls.node.ts",
       "default": "./src/effect/client-tls/client-tls.bun.ts"
     },
+    "#proxy-agent": {
+      "workerd": "./src/session/proxy-agent.workerd.ts",
+      "default": "./src/session/proxy-agent.ts"
+    },
     "#websocket-constructor": {
       "workerd": "./src/effect/websocket-constructor/websocket-constructor.workerd.ts",
       "bun": "./src/effect/websocket-constructor/websocket-constructor.bun.ts",

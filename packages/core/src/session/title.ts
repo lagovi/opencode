@@ -3,7 +3,7 @@ export * as SessionTitle from "./title.js"
 import { isDeepStrictEqual } from "node:util"
 import { AI, Message, SystemPart } from "@opencode/ai/effect"
 import type { Agent } from "@opencode/schema/agent"
-import { Context, Data, DateTime, Effect, Layer, Stream } from "effect"
+import { Context, Data, DateTime, Effect, Layer, Option, Stream } from "effect"
 import { Database } from "../database/database.js"
 import { Bus } from "../bus.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -87,16 +87,28 @@ export const layer = Layer.effect(
             })
           : Effect.void,
       )
-      const prepared = yield* context.request.title({
-        session: input.session,
-        agent: input.agent.id,
-        model: input.model,
-        system: input.agent.system ? [SystemPart.make(input.agent.system)] : [],
-        messages: [Message.user(input.text)],
-      })
-      if (prepared.event.result !== undefined) return prepared.event.result
-      const metadataKey = prepared.request.model.api.metadataKey ?? prepared.request.model.provider
-      yield* llm.stream(prepared.request, prepared.options).pipe(
+      const prepared = yield* context.request
+        .title({
+          session: input.session,
+          agent: input.agent.id,
+          model: input.model,
+          system: input.agent.system ? [SystemPart.make(input.agent.system)] : [],
+          messages: [Message.user(input.text)],
+        })
+        .pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("AI.Error", () =>
+            Effect.sync(() => {
+              failed = true
+              return Option.none()
+            }),
+          ),
+        )
+      if (Option.isNone(prepared)) return
+      if (prepared.value.event.result !== undefined) return prepared.value.event.result
+      const preparedRequest = prepared.value
+      const metadataKey = preparedRequest.request.model.api.metadataKey ?? preparedRequest.request.model.provider
+      yield* llm.stream(preparedRequest.request, preparedRequest.options).pipe(
         Stream.runForEach((event) => {
           // Responses can classify a text block only when it ends; filter after the stream completes.
           if (event.type === "text-start" || event.type === "text-delta" || event.type === "text-end") {

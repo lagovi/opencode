@@ -27,6 +27,7 @@ import { Authorization } from "./middleware/authorization.js"
 import { makeLocationGroup } from "./groups/location.js"
 import { IntegrationGroup } from "./groups/integration.js"
 import { WebSearchGroup } from "./groups/websearch.js"
+import { ProxyGroup } from "./groups/proxy.js"
 import { UsageGroup } from "./groups/usage.js"
 import { FlagGroup } from "./groups/flag.js"
 import { makeMcpGroup } from "./groups/mcp.js"
@@ -44,6 +45,7 @@ type LocationGroups<LocationId extends HttpApiMiddleware.AnyId> =
   | HttpApiGroup.AddMiddleware<typeof ProviderGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof IntegrationGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof WebSearchGroup, LocationId>
+  | HttpApiGroup.AddMiddleware<typeof ProxyGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof UsageGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof FlagGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof FileSystemGroup, LocationId>
@@ -197,6 +199,7 @@ const makeApiFromGroup = <
     .add(DebugGroup)
     .add(MigrationGroup)
     .add(WebSearchGroup.middleware(locationMiddleware))
+    .add(ProxyGroup.middleware(locationMiddleware))
     .add(UsageGroup.middleware(locationMiddleware))
     .add(FlagGroup.middleware(locationMiddleware))
     .add(ConfigGroup.middleware(locationMiddleware))

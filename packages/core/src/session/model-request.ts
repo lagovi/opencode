@@ -2,6 +2,7 @@ export * as SessionModelRequest from "./model-request.js"
 
 import {
   ai,
+  AIError,
   AssistantMessage,
   GenerationOptions,
   type GenerationOptionsFields,
@@ -27,6 +28,7 @@ import type {
 } from "@opencode/plugin/effect/session"
 import type { Agent } from "@opencode/schema/agent"
 import type { Model } from "@opencode/schema/model"
+import { Proxy } from "@opencode/schema/proxy"
 import type { Content } from "@opencode/schema/tool"
 import { Cause, Context, Effect, Layer, Option, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -44,6 +46,8 @@ import { SessionAffinity } from "./affinity.js"
 import { SessionHookMessage } from "./hook-message.js"
 import { MediaLimit } from "./media-limit.js"
 import { SessionModelTransport } from "./model-transport.js"
+import { SessionProxy } from "./proxy.js"
+import { SessionProxyTransport } from "./proxy-transport.js"
 import { SessionRunnerModel } from "./runner/model.js"
 import { SessionSchema } from "./schema.js"
 import { SessionSystemPrompt } from "./system-prompt.js"
@@ -436,10 +440,10 @@ type Definitions = PluginHooks.Domains["session"]["context"]["tools"]
 
 /** Builds the model request for each session flow. Each entry runs its own plugin hook. */
 export interface Interface {
-  readonly primary: (input: Input) => Effect.Effect<Prepared<SessionContext>>
-  readonly compaction: (input: Input) => Effect.Effect<Prepared<SessionCompaction>>
-  readonly generate: (input: Input) => Effect.Effect<Prepared<SessionGenerate>>
-  readonly title: (input: Input) => Effect.Effect<Prepared<SessionTitle>>
+  readonly primary: (input: Input) => Effect.Effect<Prepared<SessionContext>, AIError>
+  readonly compaction: (input: Input) => Effect.Effect<Prepared<SessionCompaction>, AIError>
+  readonly generate: (input: Input) => Effect.Effect<Prepared<SessionGenerate>, AIError>
+  readonly title: (input: Input) => Effect.Effect<Prepared<SessionTitle>, AIError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionModelRequest") {}
@@ -452,6 +456,35 @@ const replaceCodeModeParallel = (system: Array<SystemPart>): Array<SystemPart> =
   return [{ ...first, text }, ...system.slice(1)]
 }
 
+/** Reads the fork proxy profile identifier from session metadata; a malformed value fails closed. */
+export const proxyProfile = (metadata: SessionSchema.Info["metadata"]): string | undefined => {
+  if (metadata === undefined || !Object.hasOwn(metadata, Proxy.MetadataKey)) return undefined
+  const value = metadata[Proxy.MetadataKey]
+  return typeof value === "string" && value.length > 0 ? value : ""
+}
+
+const resolveProxy = Effect.fnUntraced(function* (
+  proxies: SessionProxy.Interface | undefined,
+  metadata: SessionSchema.Info["metadata"],
+  model: SessionRunnerModel.Resolved,
+) {
+  const id = proxyProfile(metadata)
+  if (id === undefined) return undefined
+  const configurationError = (message: string) =>
+    new AIError({
+      reason: new AIError.ProviderConfiguration({ provider: model.model.provider, message }),
+    })
+  if (id.length === 0) return yield* Effect.fail(configurationError(`Invalid proxy profile in session metadata`))
+  if (!proxies) return yield* Effect.fail(configurationError("Proxy profiles are not available in this runtime"))
+  if (model.fetch !== undefined)
+    return yield* Effect.fail(
+      configurationError(
+        `Provider "${model.model.provider}" uses a custom fetch that cannot be combined with proxy profile "${id}"`,
+      ),
+    )
+  return yield* proxies.resolve(id).pipe(Effect.mapError((error) => configurationError(error.message)))
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -460,12 +493,14 @@ export const layer = Layer.effect(
     const app = yield* App.Service
     const flags = Option.getOrUndefined(yield* Effect.serviceOption(Flag.Service))
     const mediaLimits = Option.getOrUndefined(yield* Effect.serviceOption(MediaLimit.Service))
+    const proxies = Option.getOrUndefined(yield* Effect.serviceOption(SessionProxy.Service))
     const prepare = Effect.fn("SessionModelRequest.prepare")(function* <
       S extends SessionRequest & { tools?: Definitions },
     >(kind: SessionRequestKind, input: Input, shape: (draft: SessionRequest, tools: Definitions) => Effect.Effect<S>) {
       const session = input.session
       const model = input.model
       const scope = { sessionID: session.id, agent: input.agent, model: model.ref, kind }
+      const proxy = yield* resolveProxy(proxies, session.metadata, model)
       const tools = input.tools ?? {
         definitions: [],
         execute: () => new Tool.Error({ message: "Tools are not available for this request" }),
@@ -574,7 +609,7 @@ export const layer = Layer.effect(
       const hasHttpHooks =
         (yield* hooks.has("session", "http.request", model.ref.providerID)) ||
         (yield* hooks.has("session", "http.response", model.ref.providerID))
-      const http: StreamOptions["http"] = hasHttpHooks
+      const hookMiddleware: StreamOptions["http"] = hasHttpHooks
         ? (req, handler) =>
             Effect.gen(function* () {
               const request = yield* HttpClientRequest.toWeb(req)
@@ -604,10 +639,14 @@ export const layer = Layer.effect(
               return yield* reply(sent, response)
             })
         : undefined
+      const http: StreamOptions["http"] =
+        proxy !== undefined && proxies !== undefined
+          ? SessionProxyTransport.middleware(proxies, proxy, model.model.provider, hookMiddleware)
+          : hookMiddleware
       // HTTP hooks wrap every HTTP request, including the WebSocket fallback path. The route decides
       // which transport actually carries the request, so both hook families are always offered.
       const interceptor: SessionModelTransport.Interceptor | undefined =
-        input.webSocket === "session" && model.transport === "websocket"
+        proxy === undefined && input.webSocket === "session" && model.transport === "websocket"
           ? {
               handshake: (connect) =>
                 hooks
@@ -683,5 +722,5 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [PluginHooks.node, SessionModelTransport.node, App.node, Flag.node, MediaLimit.node],
+  deps: [PluginHooks.node, SessionModelTransport.node, App.node, Flag.node, MediaLimit.node, SessionProxy.node],
 })

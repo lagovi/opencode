@@ -73,6 +73,7 @@ import { DialogStatus } from "./component/dialog-status"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogSessionStats } from "./component/session-stats"
+import { runProxyCommand } from "./component/session-proxy"
 import { DialogPair } from "./component/dialog-pair"
 import { DialogHighlights } from "./component/dialog-highlights"
 import { claim } from "./util/highlights"
@@ -1183,8 +1184,11 @@ function App() {
         name: "session.slug",
         title: "View session slug",
         slash: { name: "session-slug" },
-        enabled: () => route.data.type === "session",
         run: () => {
+          if (route.data.type !== "session") {
+            toast.show({ message: "Open a session first", variant: "warning" })
+            return
+          }
           dialog.replace(() => <DialogDebug />)
         },
         category: "System",
@@ -1193,11 +1197,28 @@ function App() {
         name: "session.stats",
         title: "View session usage",
         slash: { name: "session-stats" },
-        enabled: () => route.data.type === "session",
         run: () => {
-          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
-          if (!sessionID) return
+          if (route.data.type !== "session") {
+            toast.show({ message: "Open a session first", variant: "warning" })
+            return
+          }
+          const sessionID = route.data.sessionID
           dialog.replace(() => <DialogSessionStats sessionID={sessionID} />)
+        },
+        category: "Session",
+      },
+      {
+        name: "session.proxy",
+        title: "Select proxy profile",
+        slash: { name: "proxy", arguments: true as const },
+        run: (input?: string) => {
+          void runProxyCommand(input, {
+            sessionID: route.data.type === "session" ? route.data.sessionID : undefined,
+            dialog,
+            client: client.api,
+            data,
+            toast,
+          })
         },
         category: "Session",
       },

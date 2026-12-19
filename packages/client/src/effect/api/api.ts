@@ -3371,6 +3371,19 @@ export interface WebsearchApi<E = never> {
   readonly query: WebsearchQueryOperation<E>
 }
 
+export type ExperimentalProxyListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+export type ExperimentalProxyListOutput = {
+  readonly location: Location.PublicRef
+  readonly data: ReadonlyArray<{ readonly id: string; readonly url: string }>
+}
+export type ExperimentalProxyListOperation<E = never> = (
+  input?: ExperimentalProxyListInput,
+) => Effect.Effect<ExperimentalProxyListOutput, E>
+
+export interface ExperimentalProxyApi<E = never> {
+  readonly list: ExperimentalProxyListOperation<E>
+}
+
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3680,6 +3693,7 @@ export interface AppApi<E = never> {
     readonly file: ExperimentalFileApi<E>
     readonly debug: ExperimentalDebugApi<E>
     readonly migration: ExperimentalMigrationApi<E>
+    readonly proxy: ExperimentalProxyApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>
     readonly config: ExperimentalConfigApi<E>

@@ -523,6 +523,8 @@ export type WebSearchID = string
 
 export type WebSearchResult = { url: string; title?: string; content?: string; time: { published?: number } }
 
+export type ProxyProfile = { id: string; url: string }
+
 export type UsageLimitsMeter = { percent: number; limited: boolean; resetsAt: number }
 
 export type ConfigModelShort = string
@@ -5944,6 +5946,10 @@ export type WebsearchQueryOutput = {
   location: LocationPublicRef
   data: { providerID: WebSearchID; results: Array<WebSearchResult> }
 }
+
+export type ExperimentalProxyListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+
+export type ExperimentalProxyListOutput = { location: LocationPublicRef; data: Array<ProxyProfile> }
 
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

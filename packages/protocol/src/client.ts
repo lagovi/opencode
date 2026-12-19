@@ -48,6 +48,7 @@ export const groupNames = {
   "server.provider": "provider",
   "server.integration": "integration",
   "server.websearch": "websearch",
+  "server.proxy": "proxy",
   "server.usage": "usage",
   "server.flag": "flag",
   "server.credential": "credential",

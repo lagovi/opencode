@@ -2565,6 +2565,15 @@ pub fn websearch_query(input: &WebsearchQueryInput) -> Call<WebsearchQueryOutput
     call
 }
 
+/// `GET /api/experimental/proxy` (`list`)
+pub fn experimental_proxy_list(input: &ExperimentalProxyListInput) -> Call<ExperimentalProxyListOutput> {
+    let mut call = Call::new("GET", "/api/experimental/proxy".to_owned(), Reply::Json, 200, &[400, 401, 404, 503]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/usage/limits` (`limits`)
 pub fn experimental_usage_limits(input: &ExperimentalUsageLimitsInput) -> Call<ExperimentalUsageLimitsOutput> {
     let mut call =
@@ -3912,6 +3921,9 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 provider_id: field(input, "providerID")?,
             })
             .cast())
+        })()),
+        "experimental.proxy.list" => Some((|| {
+            Ok(experimental_proxy_list(&ExperimentalProxyListInput { location: field(input, "location")? }).cast())
         })()),
         "experimental.usage.limits" => Some((|| {
             Ok(experimental_usage_limits(&ExperimentalUsageLimitsInput { location: field(input, "location")? }).cast())

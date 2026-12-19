@@ -13906,6 +13906,24 @@ pub struct WebsearchQueryOutput {
     pub data: WebsearchQueryOutputData,
 }
 
+/// Input of `Client::experimental_proxy_list`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProxyListInput {
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ProxyProfile {
+    pub id: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalProxyListOutput {
+    pub location: LocationPublicRef,
+    pub data: Vec<ProxyProfile>,
+}
+
 /// Input of `Client::experimental_usage_limits`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalUsageLimitsInput {

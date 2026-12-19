@@ -5,7 +5,7 @@ Instructions for running `lagovi/opencode` from the `session-stats` branch.
 ## Verified Scope
 
 - The changes target **OpenCode V2**: the TypeScript CLI/TUI and its server. The monorepo package version is `2.5.1`; the upstream baseline is `a35f0dc445` on `dev`.
-- The branch contains session-slug debugging/regeneration and persistent request/token statistics with manual reset. Per-session proxying remains a design task in `SESSION_PROXY.md`.
+- The branch contains session-slug debugging/regeneration, persistent request/token statistics with manual reset, and per-session proxy selection (`/proxy` and `opencode-fork.json`).
 - The implementation is in shared Schema, Core, Protocol, Server, Client, CLI/TUI, and generated Rust API code. It is not Linux-specific.
 - The build script defines targets for Linux, macOS, and Windows on x64 and ARM64, including Linux musl and x64 baseline variants.
 - Verification was performed on **Linux x64** with Bun `1.4.4`. Local headless builds succeeded and the resulting executables reported branch-specific development versions. macOS, Windows, ARM64, and musl artifacts have not been built or tested in this fork session.
@@ -41,6 +41,35 @@ A Linux x64 binary has also been built locally. It is ignored by Git and is avai
 cd /home/uzzzver/Projects/opencode-fork
 ./packages/cli/dist/cli-linux-x64/bin/opencode --version
 ./packages/cli/dist/cli-linux-x64/bin/opencode .
+```
+
+## Proxy Profiles
+
+Create `~/.config/opencode/opencode-fork.json` (or `$XDG_CONFIG_HOME/opencode/opencode-fork.json`) with named profiles:
+
+```json
+{
+  "proxies": {
+    "psiphon-socks5": { "url": "socks5://192.168.1.55:10808" },
+    "psiphon-http": { "url": "http://192.168.1.55:18080" },
+    "proton-socks5": { "url": "socks5://192.168.1.55:10809" },
+    "proton-http": { "url": "http://192.168.1.55:18081" }
+  }
+}
+```
+
+Inside an open session:
+
+- `/proxy` opens a selector with `Default` and every configured profile; the current profile is marked and the redacted endpoint is shown.
+- `/proxy <profile>` selects a profile directly; `/proxy default` returns to the existing transport and removes only the fork metadata key.
+- The selection is stored in session metadata and applies to the next model request; it does not interrupt an active stream or tools. Unknown or invalid profiles fail closed before any network request.
+- `/session-slug` and `/session-stats` are also available from the home screen; they warn when no session is open.
+
+Rebuild or reinstall after pulling new fork code so the installed `opencodefork` binary includes these changes:
+
+```sh
+cd /home/uzzzver/Projects/opencode-fork
+./install-fork
 ```
 
 ## Install on a Remote Machine
