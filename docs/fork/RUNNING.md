@@ -149,4 +149,4 @@ Focused Core, Protocol, Server, and TUI tests, generated-client checks, Rust for
 
 The fork installer test passed ten consecutive runs with an isolated home directory. A complete `./install-fork` run also installed dependencies, built the binary, updated an isolated `.bashrc`, and successfully invoked `opencodefork --version` from `/tmp` after loading that configuration.
 
-A separately installed background server and interactive end-to-end provider requests through the binary have not been tested.
+The installed `opencodefork` binary was rebuilt with `./install-fork`, installed into `$HOME/.opencode/bin/opencodefork`, and its background service was restarted; `GET /api/experimental/proxy` returned all four configured profiles. Interactive end-to-end provider requests through the binary and real proxy endpoints have not been tested.

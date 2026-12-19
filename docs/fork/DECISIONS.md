@@ -2,6 +2,20 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-013 — Reinstall the fork command and restart the installed service
+
+**Date:** 2026-12-19
+
+**Status:** Implemented and verified locally on Linux x64
+
+**Source:** User report that fork commands were missing in the installed binary; pre-push typecheck failure
+
+- The earlier `~/.local/bin/opencodefork` binary predated the `/proxy` work and shadowed the installer target. `./install-fork` now installs to `$HOME/.opencode/bin/opencodefork`, adds that directory to `~/.bashrc`, and the stale `~/.local/bin/opencodefork` was removed.
+- `packages/core/src/session/proxy.ts` passed `onExcessProperty` to `Schema.fromJsonString` instead of `Schema.decodeUnknownEffect`; the pre-push `bun run check` failed on `@opencode/plugin-s3-artifacts` typecheck. The option moved to the decode call.
+- The installed background service (`opencodefork serve --service`) was restarted after reinstall; its password is in `~/.config/opencode/service-session-stats.json`.
+
+**Consequences:** `opencodefork --version` reports `0.0.0-session-stats-202612190555`. A proxy profile file was created at `~/.config/opencode/opencode-fork.json` with the four Psiphon/Proton endpoints from D-002; real connectivity remains unverified.
+
 ## D-012 — Per-session proxy implementation
 
 **Date:** 2026-12-19
