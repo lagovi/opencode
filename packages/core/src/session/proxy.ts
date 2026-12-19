@@ -43,7 +43,7 @@ const ConfigFile = Schema.Struct({
   proxies: Schema.optional(Schema.Record(Schema.String, ProfileConfig)),
 })
 
-const decodeConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigFile, { onExcessProperty: "ignore" }))
+const decodeConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigFile), { onExcessProperty: "ignore" })
 
 const SUPPORTED_PROTOCOLS = new Set(["http:", "https:", "socks5:", "socks:"])
 
