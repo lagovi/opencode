@@ -43,6 +43,10 @@ cd /home/uzzzver/Projects/opencode-fork
 ./packages/cli/dist/cli-linux-x64/bin/opencode .
 ```
 
+## Build Version and Free Models
+
+The OpenCode inference gateway checks the `User-Agent` version and rejects `0.0.0-*` preview builds for free models with HTTP 426 `UpgradeRequired`. `./install-fork` therefore builds with `OPENCODE_VERSION=<package.json version>-fork.<UTC timestamp>` (for example `2.5.1-fork.202612190800`) and `OPENCODE_CHANNEL=session-stats`. The channel keeps the fork's own service registration and database; the semver version keeps free-model requests past the gateway version check.
+
 ## Proxy Profiles
 
 Create `~/.config/opencode/opencode-fork.json` (or `$XDG_CONFIG_HOME/opencode/opencode-fork.json`) with named profiles:
@@ -147,6 +151,6 @@ These entries are supported build-script targets, not a claim that every artifac
 
 Focused Core, Protocol, Server, and TUI tests, generated-client checks, Rust formatting, and the repository-wide lint/type checks passed on Linux x64. The standalone binary was built and its `--version` command was exercised.
 
-The fork installer test passed ten consecutive runs with an isolated home directory. A complete `./install-fork` run also installed dependencies, built the binary, updated an isolated `.bashrc`, and successfully invoked `opencodefork --version` from `/tmp` after loading that configuration.
+The fork installer test passed ten consecutive runs with an isolated home directory. A complete `./install-fork` run also installed dependencies, built the binary, updated an isolated `.bashrc`, and successfully invoked `opencodefork --version` from `/tmp` after loading that configuration. The installer also stops and restarts a running `opencodefork` service around the binary replacement to avoid `Text file busy`. The installed binary reports `v2.5.1-fork.202612190800`; free-model requests now reach the normal quota response instead of the `UpgradeRequired` version error.
 
 The installed `opencodefork` binary was rebuilt with `./install-fork`, installed into `$HOME/.opencode/bin/opencodefork`, and its background service was restarted; `GET /api/experimental/proxy` returned all four configured profiles. Interactive end-to-end provider requests through the binary and real proxy endpoints have not been tested.

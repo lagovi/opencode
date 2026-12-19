@@ -2,6 +2,21 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-014 — Fork builds use a semver version so free models pass the gateway version check
+
+**Date:** 2026-12-19
+
+**Status:** Implemented and verified against the live OpenCode inference gateway
+
+**Source:** User report that the fork could not use free models
+
+- Free models on `https://opencode.ai/inference/...` are gated by the request `User-Agent` (`opencode/<channel>/<version>/<artifact>`). A `0.0.0-*` version is treated as an outdated client and rejected with HTTP 426 `UpgradeRequired: Update OpenCode to the latest version to use free models`.
+- The upstream build script derives `0.0.0-<channel>-<timestamp>` for any non-`latest` branch, so the `session-stats` fork failed that check. Verified by direct gateway probes: `opencode/session-stats/0.0.0-session-stats-202612190555/cli` → 426, while `opencode/session-stats/2.5.1/cli`, `opencode/session-stats/2.5.1-fork.202612190555/cli`, and `opencode/latest/2.2.4/cli` passed the version check and returned only the normal 429 quota response when the daily free limit was reached.
+- `install-fork` now exports `OPENCODE_VERSION=<package.json version>-fork.<UTC timestamp>` (for example `2.5.1-fork.202612190800`) while keeping `OPENCODE_CHANNEL=session-stats`, so service registration and database isolation remain fork-specific. The installed binary was rebuilt and its service restarted.
+- No Core or AI changes are required; `App.useragent` continues to send the build version.
+
+**Consequences:** Fork builds present a semver version to the gateway. Free-model calls now reach the normal quota check (`FreeUsageLimitError` 429) instead of `UpgradeRequired` 426; actual availability still depends on the shared free-tier daily quota. Source-checkout runs (`bun run dev`) still embed version `local` and were not re-verified against the gateway.
+
 ## D-013 — Reinstall the fork command and restart the installed service
 
 **Date:** 2026-12-19

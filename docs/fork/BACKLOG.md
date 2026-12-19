@@ -25,6 +25,7 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Completed
 
+- Fixed free-model access: the gateway rejected the fork's `0.0.0-*` User-Agent with HTTP 426. `install-fork` now builds with a semver fork version while keeping the `session-stats` channel, and restarts the running service around installation. See D-014 and `RUNNING.md`.
 - Pushed `session-stats` with the `/proxy` selector and command-visibility fixes; canonical root `bun run check` passed (35/35 typecheck tasks, including `@opencode/plugin-s3-artifacts`), and `./install-fork` rebuilt and reinstalled `opencodefork` into `$HOME/.opencode/bin` (the stale `$HOME/.local/bin/opencodefork` was removed). The installed service was restarted and `GET /api/experimental/proxy` returned all four profiles.
 - Implemented per-session proxy selection: `opencode-fork.json` profiles, `SessionProxy` Core service and Undici dispatcher cache, fail-closed profile resolution in `SessionModelRequest`, proxy middleware, experimental `GET /api/experimental/proxy`, generated clients, and TUI `/proxy` selector/direct/default forms; fixed fork command visibility on the home screen. See `SESSION_PROXY.md` and D-011/D-012.
 - Added `install-fork`: dependency installation, native build, `opencodefork` command installation, and PATH setup through the upstream installer; focused tests and a complete isolated Linux x64 installation passed. See `RUNNING.md` and D-010.

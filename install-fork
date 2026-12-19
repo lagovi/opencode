@@ -31,6 +31,14 @@ else
         exit 1
     fi
     bun install --frozen-lockfile
+    # The free-tier gateway rejects 0.0.0-* preview User-Agents with HTTP 426
+    # ("Update OpenCode to the latest version to use free models"), so build
+    # with a semver fork version while keeping the fork channel for service
+    # and database isolation.
+    base_version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/package.json" | head -n1)
+    stamp=$(date -u +%Y%m%d%H%M)
+    export OPENCODE_CHANNEL="${OPENCODE_CHANNEL:-session-stats}"
+    export OPENCODE_VERSION="${OPENCODE_VERSION:-${base_version:-2.5.1}-fork.${stamp}}"
     bun run --cwd packages/cli script/build.ts --single --skip-web-ui
 
     candidates=("$ROOT"/packages/cli/dist/cli-*/bin/opencode "$ROOT"/packages/cli/dist/cli-*/bin/opencode.exe)
@@ -50,4 +58,21 @@ else
     fi
 fi
 
+install_dir="$HOME/.opencode/bin"
+installed_bin="$install_dir/opencodefork"
+restart_service=false
+if [ -x "$installed_bin" ]; then
+    status=$("$installed_bin" service status 2>/dev/null || true)
+    case "$status" in
+        http://*|https://*)
+            restart_service=true
+            "$installed_bin" service stop >/dev/null 2>&1 || true
+            ;;
+    esac
+fi
+
 OPENCODE_INSTALL_APP=opencodefork "$ROOT/install" --binary "$binary_path" "$@"
+
+if [ "$restart_service" = true ]; then
+    "$installed_bin" service start >/dev/null 2>&1 || true
+fi
