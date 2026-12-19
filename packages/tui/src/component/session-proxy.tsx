@@ -3,6 +3,7 @@ import type { Context } from "@opencode/plugin/tui/context"
 import { createResource, createSignal, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
+import { useLocation } from "../context/location"
 import { useTheme } from "../context/theme"
 import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
@@ -26,7 +27,7 @@ export async function selectProxyProfile(
   sessionID: string,
   profile: string | undefined,
 ) {
-  const current = data.session.get(sessionID) ?? ((await data.session.sync(sessionID)), data.session.get(sessionID))
+  const current = data.session.get(sessionID) ?? (await data.session.sync(sessionID), data.session.get(sessionID))
   if (!current) throw new Error("Session not found")
   const metadata = { ...metadataOf(current) }
   if (profile === undefined) delete metadata[ProxyProfileMetadataKey]
@@ -36,22 +37,34 @@ export async function selectProxyProfile(
   await data.session.sync(sessionID)
 }
 
-export function DialogProxy(props: { sessionID: string }) {
+/**
+ * Lists proxy profiles and applies the selection either to an existing session
+ * (metadata update) or to the pending pre-session selection (`onSelect`).
+ */
+export function DialogProxy(props: {
+  sessionID?: string
+  pending?: string
+  onSelect?: (profile: string | undefined) => void
+}) {
   const theme = useTheme()
   const dialog = useDialog()
   const client = useClient()
   const data = useData()
+  const location = useLocation()
   const toast = useToast()
   const [saving, setSaving] = createSignal(false)
   const [profiles] = createResource(
     () =>
-      data.session.get(props.sessionID)?.location?.directory ?? data.location.default().directory,
+      (props.sessionID ? data.session.get(props.sessionID)?.location?.directory : undefined) ??
+      location.ref?.directory ??
+      data.location.default().directory,
     async (directory) => {
       const response = await client.api.experimental.proxy.list({ location: { directory } })
       return response.data
     },
   )
   const current = () => {
+    if (!props.sessionID) return props.pending ?? DEFAULT_PROXY
     const session = data.session.get(props.sessionID)
     const value = metadataOf(session)[ProxyProfileMetadataKey]
     return typeof value === "string" && value.length > 0 ? value : DEFAULT_PROXY
@@ -59,18 +72,35 @@ export function DialogProxy(props: { sessionID: string }) {
   const apply = (profile: string | undefined) => {
     if (saving()) return
     setSaving(true)
-    void selectProxyProfile(client.api, data, props.sessionID, profile)
-      .then(() => {
-        dialog.clear()
-        toast.show({
-          message:
-            profile === undefined
-              ? "Proxy disabled for the next model request"
-              : `Proxy set to ${profile} for the next model request`,
-          variant: "success",
-        })
+    const finish = () => {
+      dialog.clear()
+      toast.show({
+        message: props.sessionID
+          ? profile === undefined
+            ? "Proxy disabled for the next model request"
+            : `Proxy set to ${profile} for the next model request`
+          : profile === undefined
+            ? "Proxy disabled for the next session"
+            : `Proxy set to ${profile} for the next session`,
+        variant: "success",
       })
-      .catch((error) => toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" }))
+    }
+    const fail = (error: unknown) =>
+      toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" })
+    if (!props.sessionID) {
+      try {
+        props.onSelect?.(profile)
+        finish()
+      } catch (error) {
+        fail(error)
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    void selectProxyProfile(client.api, data, props.sessionID, profile)
+      .then(finish)
+      .catch(fail)
       .finally(() => setSaving(false))
   }
   const options = (): DialogSelectOption<string>[] => {
@@ -123,7 +153,9 @@ export function DialogProxy(props: { sessionID: string }) {
             ? `Current profile "${unavailable()}" is unavailable`
             : !loading() && !failed() && (profiles() ?? []).length === 0
               ? "No proxy profiles are configured"
-              : undefined
+              : props.sessionID
+                ? undefined
+                : "Applies to the next session created from this screen"
         }
         locked={loading() || saving()}
         current={current()}
@@ -143,11 +175,17 @@ export function DialogProxy(props: { sessionID: string }) {
   )
 }
 
-/** Handles `/proxy` without arguments (selector) and `/proxy <profile>` (direct selection). */
+/**
+ * Handles `/proxy` without arguments (selector) and `/proxy <profile>` (direct selection).
+ * With a session it writes session metadata; without one it stores the pending selection
+ * that the next created session inherits.
+ */
 export async function runProxyCommand(
   input: string | undefined,
   context: {
     readonly sessionID: string | undefined
+    readonly directory: string
+    readonly pendingProxy: { readonly profile: string | undefined; set(profile: string | undefined): void }
     readonly dialog: ReturnType<typeof useDialog>
     readonly client: Pick<OpenCodeClient, "session" | "experimental">
     readonly data: Pick<Context, "data">["data"]
@@ -155,21 +193,33 @@ export async function runProxyCommand(
   },
 ) {
   const sessionID = context.sessionID
-  if (!sessionID) {
-    context.toast.show({ message: "Open a session first", variant: "warning" })
-    return
-  }
   const argument = input?.trim()
   if (!argument) {
-    context.dialog.replace(() => <DialogProxy sessionID={sessionID} />)
+    context.dialog.replace(() =>
+      sessionID ? (
+        <DialogProxy sessionID={sessionID} />
+      ) : (
+        <DialogProxy pending={context.pendingProxy.profile} onSelect={(profile) => context.pendingProxy.set(profile)} />
+      ),
+    )
     return
   }
   const profile = argument.toLowerCase() === DEFAULT_PROXY ? undefined : argument
+  const setPending = () => {
+    context.pendingProxy.set(profile)
+    context.toast.show({
+      message:
+        profile === undefined ? "Proxy disabled for the next session" : `Proxy set to ${profile} for the next session`,
+      variant: "success",
+    })
+  }
   if (profile === undefined) {
+    if (!sessionID) {
+      setPending()
+      return
+    }
     await selectProxyProfile(context.client, context.data, sessionID, undefined)
-      .then(() =>
-        context.toast.show({ message: "Proxy disabled for the next model request", variant: "success" }),
-      )
+      .then(() => context.toast.show({ message: "Proxy disabled for the next model request", variant: "success" }))
       .catch((error) =>
         context.toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" }),
       )
@@ -179,11 +229,15 @@ export async function runProxyCommand(
     const response = await context.client.experimental.proxy.list({
       location: {
         directory:
-          context.data.session.get(sessionID)?.location?.directory ?? context.data.location.default().directory,
+          (sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined) ?? context.directory,
       },
     })
     if (!response.data.some((item) => item.id === profile)) {
       context.toast.show({ message: `Proxy profile "${profile}" is not configured`, variant: "error" })
+      return
+    }
+    if (!sessionID) {
+      setPending()
       return
     }
     await selectProxyProfile(context.client, context.data, sessionID, profile)

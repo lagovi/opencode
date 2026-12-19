@@ -83,6 +83,8 @@ import { keepMediaItems, MediaStrip } from "../media/strip"
 import { locationKey, useData } from "../../context/data"
 import { useLocation } from "../../context/location"
 import { useArgs } from "../../context/args"
+import { usePendingProxy } from "../../context/pending-proxy"
+import { ProxyProfileMetadataKey } from "../session-proxy"
 import { Keymap, type KeymapCommand } from "../../context/keymap"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
@@ -235,6 +237,7 @@ export function Prompt(props: PromptProps) {
   const keymapCommands = Keymap.useCommands()
   const currentLocation = useLocation()
   const args = useArgs()
+  const pendingProxyStore = usePendingProxy()
   const config = useConfig().data
   const richMedia = useRichMedia()
   const media = useMedia()
@@ -1409,6 +1412,7 @@ export function Prompt(props: PromptProps) {
       // immediately — enter feels sent even while the create round-trip is in
       // flight. Sends against the new session gate on the request.
       const newSessionID = args.takeNewSessionID()
+      const pendingProxy = pendingProxyStore.take()
       const created = data.session.create({
         id: newSessionID,
         location: directory ? { directory } : location,
@@ -1418,7 +1422,12 @@ export function Prompt(props: PromptProps) {
           id: selection.modelID,
           variant,
         },
+        metadata: pendingProxy ? { [ProxyProfileMetadataKey]: pendingProxy } : undefined,
       })
+      if (pendingProxy !== undefined)
+        created.request.catch(() => {
+          if (pendingProxyStore.profile === undefined) pendingProxyStore.set(pendingProxy)
+        })
       if (newSessionID !== undefined) created.request.catch(() => args.restoreNewSessionID(newSessionID))
       sessionID = created.id
       session = data.session.get(created.id)

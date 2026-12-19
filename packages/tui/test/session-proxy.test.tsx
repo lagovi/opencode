@@ -25,17 +25,86 @@ const homeFixture = () =>
     args: {},
     fetch: async (url) => {
       if (url.pathname === "/api/experimental/proxy")
-        return json({ location: { directory, project: { id: "proj_test", directory, canonical: directory } }, data: profiles })
+        return json({
+          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
+          data: profiles,
+        })
       if (url.pathname === "/api/session") return json({ data: [], cursor: {} })
       return undefined
     },
   })
+
+const proxyLocation = { directory, project: { id: "proj_test", directory, canonical: directory } }
+
+/** Home fixture with a ready model so the first prompt creates a session. */
+async function launchWithProxy() {
+  const created: Array<Record<string, unknown>> = []
+  const prompts: string[] = []
+  const setup = await createAppFixture({
+    width: 110,
+    height: 34,
+    args: {},
+    config: { animations: false },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/agent")
+        return json({
+          location: proxyLocation,
+          data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }],
+        })
+      if (url.pathname === "/api/provider")
+        return json({ location: proxyLocation, data: [{ id: "demo", name: "Demo" }] })
+      if (url.pathname === "/api/model")
+        return json({
+          location: proxyLocation,
+          data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }],
+        })
+      if (url.pathname === "/api/experimental/proxy") return json({ location: proxyLocation, data: profiles })
+      if (url.pathname === "/api/session" && request.method === "POST") {
+        const record = (await request.json()) as Record<string, unknown>
+        created.push(record)
+        return json({
+          data: {
+            ...record,
+            projectID: "proj_test",
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: 0, updated: 0 },
+          },
+        })
+      }
+      if (/^\/api\/session\/[^/]+\/prompt$/.test(url.pathname)) {
+        prompts.push(url.pathname.split("/")[3] ?? "")
+        return json({ data: {} })
+      }
+      if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
+        return json({ data: [], cursor: {} })
+      if (/^\/api\/session\/[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
+      if (/^\/api\/session\/[^/]+$/.test(url.pathname)) {
+        const record = created.find((item) => item.id === url.pathname.split("/")[3])
+        if (!record) return json({ message: "not found" }, { status: 404 })
+        return json({
+          data: {
+            ...record,
+            projectID: "proj_test",
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: 0, updated: 0 },
+          },
+        })
+      }
+      return undefined
+    },
+  })
+  return { setup, created, prompts }
+}
 
 test("home lists the fork slash commands", async () => {
   await using setup = await homeFixture()
   await setup.waitForFrame((frame) => frame.includes("Ask anything"), { maxPasses: 100 })
   await setup.mockInput.typeText("/session")
   await setup.waitForFrame((frame) => frame.includes("/session-slug") && frame.includes("/session-stats"))
+  // The prompt draft stash is module-global; clear the composer so later fixtures start empty.
+  setup.mockInput.pressKey("c", { ctrl: true })
 })
 
 test("/proxy selects a profile from the dialog and preserves unrelated metadata", async () => {
@@ -57,7 +126,10 @@ test("/proxy selects a profile from the dialog and preserves unrelated metadata"
       if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
       if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
       if (url.pathname === "/api/experimental/proxy")
-        return json({ location: { directory, project: { id: "proj_test", directory, canonical: directory } }, data: profiles })
+        return json({
+          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
+          data: profiles,
+        })
       return undefined
     },
   })
@@ -105,7 +177,10 @@ test("/proxy <profile> selects directly and /proxy default clears only the fork 
       if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
       if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
       if (url.pathname === "/api/experimental/proxy")
-        return json({ location: { directory, project: { id: "proj_test", directory, canonical: directory } }, data: profiles })
+        return json({
+          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
+          data: profiles,
+        })
       return undefined
     },
   })
@@ -119,6 +194,64 @@ test("/proxy <profile> selects directly and /proxy default clears only the fork 
   await setup.waitForFrame((frame) => frame.includes("Proxy disabled for the next model request"))
   expect(patches[0]).toEqual({ metadata: { "fork.owner": "user", "opencode-fork.proxyProfile": "psiphon-http" } })
   expect(patches[1]).toEqual({ metadata: { "fork.owner": "user" } })
+})
+
+test("/proxy on home selects a proxy for the next session and clears after creation", async () => {
+  const run = await launchWithProxy()
+  await using setup = run.setup
+
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("Demo Model"), { maxPasses: 200 })
+  await setup.renderOnce()
+  await setup.mockInput.typeText("/proxy")
+  await setup.waitForFrame((frame) => frame.includes("Select proxy profile"), { maxPasses: 200 })
+  setup.mockInput.pressEscape()
+  await setup.renderOnce()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(
+    (frame) => frame.includes("Select proxy") && frame.includes("Default") && frame.includes("psiphon-http"),
+    { maxPasses: 200 },
+  )
+  setup.mockInput.pressArrow("down")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Proxy set to psiphon-http for the next session"))
+
+  await setup.mockInput.typeText("hello")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => run.created.length === 1)
+  expect(run.created[0]).toMatchObject({ metadata: { "opencode-fork.proxyProfile": "psiphon-http" } })
+
+  await setup.waitForFrame(() => run.prompts.length === 1)
+  await setup.mockInput.typeText("/new")
+  setup.mockInput.pressEnter()
+  await Bun.sleep(100)
+  await setup.renderOnce()
+  await setup.mockInput.typeText("/proxy psiphon-socks5")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Proxy set to psiphon-socks5 for the next session"))
+  await setup.mockInput.typeText("again")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => run.created.length === 2)
+  expect(run.created[1]).toMatchObject({ metadata: { "opencode-fork.proxyProfile": "psiphon-socks5" } })
+})
+
+test("/proxy <profile> and /proxy default on home set and clear the pending selection", async () => {
+  const run = await launchWithProxy()
+  await using setup = run.setup
+
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("Demo Model"), { maxPasses: 200 })
+  await setup.renderOnce()
+  await setup.mockInput.typeText("/proxy psiphon-socks5")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Proxy set to psiphon-socks5 for the next session"))
+  await setup.mockInput.typeText("/proxy default")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Proxy disabled for the next session"))
+  await setup.mockInput.typeText("hello")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => run.created.length === 1)
+  expect(run.created[0]?.metadata).toBeUndefined()
 })
 
 test("/proxy rejects an unknown profile without updating metadata", async () => {
@@ -140,7 +273,10 @@ test("/proxy rejects an unknown profile without updating metadata", async () => 
       if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
       if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
       if (url.pathname === "/api/experimental/proxy")
-        return json({ location: { directory, project: { id: "proj_test", directory, canonical: directory } }, data: profiles })
+        return json({
+          location: { directory, project: { id: "proj_test", directory, canonical: directory } },
+          data: profiles,
+        })
       return undefined
     },
   })

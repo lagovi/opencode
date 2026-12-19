@@ -170,11 +170,12 @@ One-off URL input and automatic interruption/retry are separate enhancements.
 - Protocol/Server: `packages/protocol/src/groups/proxy.ts` defines group `server.proxy`, endpoint `GET /api/experimental/proxy` (`proxy.list`, OpenAPI id `experimental.proxy.list`, `LocationQuery`, `Location.response(Schema.Array(Proxy.Profile))`, error `ServiceUnavailableError`). `packages/server/src/handlers/proxy.ts` adapts `SessionProxy.Service.list`; registered in `packages/server/src/handlers.ts`.
 - Generated clients: `bun run generate` in `packages/client` (after `bun run generate` in `packages/protocol`) updated TypeScript and Rust clients; the promise client exposes `client.api.experimental.proxy.list({ location })` returning `{ location, data }`.
 - TUI: `packages/tui/src/component/session-proxy.tsx` implements `/proxy` (DialogSelect with `Default` + profiles, current marker, loading/locked, error, empty, unavailable-current states) and `/proxy <profile>` / `/proxy default` (read-merge-write metadata preserving unrelated keys, toast on success/failure, no update on unknown profile). `packages/tui/src/app.tsx` registers `session.proxy` (`slash: { name: "proxy", arguments: true }`) and removes the `enabled` filter from `session.slug`/`session.stats`; those commands now show a warning toast when no session is open, so all three are visible on the home screen.
+- Pre-session selection (D-015): `packages/tui/src/context/pending-proxy.tsx` holds the pending profile; `DialogProxy`/`runProxyCommand` support a session-less mode listing profiles for the current location and storing the pending value; `Prompt` (`packages/tui/src/component/prompt/index.tsx`) consumes it on session creation and passes `metadata["opencode-fork.proxyProfile"]` to `data.session.create`, which now accepts `metadata` in `packages/client/src/solid/data.ts`. On home the toast reads "for the next session"; in-session behavior is unchanged.
 - Tests added and passing:
   - `packages/core/test/session-proxy.test.ts` — config parsing, redaction, fail-closed errors, agent caching/close (4 tests).
   - `packages/core/test/session-model-request-proxy.test.ts` — no-profile pass-through, unknown profile, malformed metadata, custom `model.fetch`, proxy middleware and WebSocket omission (4 tests).
   - `packages/server/test/proxy.test.ts` — endpoint list/redaction and 503 on invalid config (2 tests).
-  - `packages/tui/test/session-proxy.test.tsx` — home visibility, selector selection + metadata preservation, direct `/proxy <profile>`, `/proxy default`, unknown profile (4 tests).
+  - `packages/tui/test/session-proxy.test.tsx` — home visibility, selector selection + metadata preservation, direct `/proxy <profile>`, `/proxy default`, unknown profile, home selector flowing into session creation, home `/proxy <profile>`/`default` pending selection (6 tests).
   - Existing fork tests still pass: `session-stats`, `session-slug` (TUI), `session-usage`, `debug-session-slug` (server), `session-model-request-hooks` (core).
 - Type checks passed: `bun run typecheck` in `packages/core`, `packages/server`, `packages/tui`; `packages/protocol` experimental identifier test passed; `probe:workerd` passed.
 
@@ -187,6 +188,7 @@ One-off URL input and automatic interruption/retry are separate enhancements.
 - CLI `--proxy <profile>` creation flag is not implemented; selection works through session metadata and the TUI.
 - WebSocket proxying and non-model traffic (tools, MCP, shell, webfetch, Code Mode fetch) are not proxied.
 - Bun runtime selection of the `#proxy-agent` default (undici) branch was exercised only by the core tests running under Bun 1.4.4 (agent creation, not an actual request through it).
+- The installed `opencodefork` binary has not been rebuilt with D-015 pre-session selection; rebuild with `./install-fork` to pick it up.
 
 ## Rejected or Deferred Alternatives
 

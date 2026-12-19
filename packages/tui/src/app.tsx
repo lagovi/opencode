@@ -99,6 +99,7 @@ import * as Model from "./util/model"
 import { ArgsProvider, useArgs, type Args } from "./context/args"
 import { openUrl } from "@opencode/util/open"
 import { PromptRefProvider, usePromptRef } from "./context/prompt"
+import { PendingProxyProvider, usePendingProxy } from "./context/pending-proxy"
 import { Config, ConfigProvider, useConfig } from "./config"
 import { newSessionLocation } from "./config/new-session-location"
 import { UpdateNotificationProvider, useUpdateNotification, type UpdateSource } from "./context/update-notification"
@@ -440,7 +441,9 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                                   packages={input.packages}
                                                                                   directories={pluginDirectories}
                                                                                 >
-                                                                                  <App />
+                                                                                  <PendingProxyProvider>
+                                                                                    <App />
+                                                                                  </PendingProxyProvider>
                                                                                 </PluginProvider>
                                                                               </MediaProvider>
                                                                             </PanelProvider>
@@ -517,6 +520,7 @@ function App() {
   const { mode, supports, setMode, locked, lock, unlock, afterPaint } = useThemes()
   const data = useData()
   const location = useLocation()
+  const pendingProxy = usePendingProxy()
   const exit = useExit()
   const promptRef = usePromptRef()
   const plugins = usePlugin()
@@ -1214,6 +1218,8 @@ function App() {
         run: (input?: string) => {
           void runProxyCommand(input, {
             sessionID: route.data.type === "session" ? route.data.sessionID : undefined,
+            directory: location.ref?.directory ?? data.location.default().directory,
+            pendingProxy,
             dialog,
             client: client.api,
             data,

@@ -2,6 +2,23 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-015 — Select a proxy before a session exists
+
+**Date:** 2026-12-19
+
+**Status:** Implemented and verified by TUI tests; installed binary not yet rebuilt
+
+**Source:** User request to choose a proxy on a fresh launch or after `/new` before the first message is sent
+
+- The TUI previously required an open session for `/proxy` and wrote `session.metadata["opencode-fork.proxyProfile"]` through `session.update`.
+- Added a small fork-owned context, `packages/tui/src/context/pending-proxy.tsx`, holding a pending profile id for the next session. `PendingProxyProvider` wraps `<App />` in `packages/tui/src/app.tsx`.
+- `DialogProxy` and `runProxyCommand` in `packages/tui/src/component/session-proxy.tsx` accept an optional session. On home (no session) they list profiles using the current location directory, store the selection in the pending context, and toast "for the next session"; inside a session they still update session metadata and toast "for the next model request".
+- `Prompt` consumes the pending value once on session creation (`packages/tui/src/component/prompt/index.tsx`) and passes it as `metadata: { "opencode-fork.proxyProfile": profile }` to `data.session.create`. On create failure the pending selection is restored unless a newer one was chosen.
+- `packages/client/src/solid/data.ts` `data.session.create` now accepts `metadata` and includes it in the optimistic record; the generated `SessionCreateInput` and server handler already supported metadata, so no Protocol/Server change was needed.
+- Verified: `bun run typecheck` in `packages/tui` and `packages/client`; `packages/tui/test/session-proxy.test.tsx` (6 tests) covers home selector selection flowing into `POST /api/session`, `/proxy <profile>` and `/proxy default` on home, and the existing in-session metadata behavior.
+
+**Consequences:** Proxy selection works before the first message from a fresh launch and after `/new`. `/new` does not itself clear a pending selection; the pending value is consumed by the first created session. Only sessions created from the composer prompt receive it; other creation paths (if any) would need the same metadata handoff.
+
 ## D-014 — Fork builds use a semver version so free models pass the gateway version check
 
 **Date:** 2026-12-19

@@ -62,6 +62,10 @@ Create `~/.config/opencode/opencode-fork.json` (or `$XDG_CONFIG_HOME/opencode/op
 }
 ```
 
+On the home screen (fresh launch or after `/new`), before any message is sent:
+
+- `/proxy` opens the same selector; `/proxy <profile>` and `/proxy default` set or clear the pending selection. The toast says "for the next session". The first message creates the session with that profile in its metadata.
+
 Inside an open session:
 
 - `/proxy` opens a selector with `Default` and every configured profile; the current profile is marked and the redacted endpoint is shown.
