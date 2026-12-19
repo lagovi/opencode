@@ -6,7 +6,7 @@ Append significant decisions in reverse chronological order. Include verified co
 
 **Date:** 2026-12-19
 
-**Status:** Implemented and verified by TUI tests; installed binary not yet rebuilt
+**Status:** Implemented and verified by TUI tests; rebuilt and reinstalled locally
 
 **Source:** User request to choose a proxy on a fresh launch or after `/new` before the first message is sent
 
@@ -17,7 +17,7 @@ Append significant decisions in reverse chronological order. Include verified co
 - `packages/client/src/solid/data.ts` `data.session.create` now accepts `metadata` and includes it in the optimistic record; the generated `SessionCreateInput` and server handler already supported metadata, so no Protocol/Server change was needed.
 - Verified: `bun run typecheck` in `packages/tui` and `packages/client`; `packages/tui/test/session-proxy.test.tsx` (6 tests) covers home selector selection flowing into `POST /api/session`, `/proxy <profile>` and `/proxy default` on home, and the existing in-session metadata behavior.
 
-**Consequences:** Proxy selection works before the first message from a fresh launch and after `/new`. `/new` does not itself clear a pending selection; the pending value is consumed by the first created session. Only sessions created from the composer prompt receive it; other creation paths (if any) would need the same metadata handoff.
+**Consequences:** Proxy selection works before the first message from a fresh launch and after `/new`. `/new` does not itself clear a pending selection; the pending value is consumed by the first created session. Only sessions created from the composer prompt receive it; other creation paths (if any) would need the same metadata handoff. `./install-fork` rebuilt `opencodefork` as `2.5.1-fork.202612190940` with the new strings and restarted the service; the live `GET /api/experimental/proxy` returned all four profiles. Interactive use of the new flow in the installed TUI was not exercised by hand.
 
 ## D-014 — Fork builds use a semver version so free models pass the gateway version check
 

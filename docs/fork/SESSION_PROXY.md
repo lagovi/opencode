@@ -188,7 +188,7 @@ One-off URL input and automatic interruption/retry are separate enhancements.
 - CLI `--proxy <profile>` creation flag is not implemented; selection works through session metadata and the TUI.
 - WebSocket proxying and non-model traffic (tools, MCP, shell, webfetch, Code Mode fetch) are not proxied.
 - Bun runtime selection of the `#proxy-agent` default (undici) branch was exercised only by the core tests running under Bun 1.4.4 (agent creation, not an actual request through it).
-- The installed `opencodefork` binary has not been rebuilt with D-015 pre-session selection; rebuild with `./install-fork` to pick it up.
+- The pre-session selection flow was exercised by automated TUI tests and the rebuilt binary contains it, but it has not been walked through interactively in the installed TUI.
 
 ## Rejected or Deferred Alternatives
 
