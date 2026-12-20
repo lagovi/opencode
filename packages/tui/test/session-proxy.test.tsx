@@ -370,7 +370,7 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
 test("/proxy tests the highlighted profile with t without closing the dialog", async () => {
   const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
   const tested: Array<Record<string, unknown>> = []
-  let outcome = { ok: true, status: 200, latencyMs: 120 }
+  let outcome: { ok: boolean; status?: number; latencyMs: number; error?: string } = { ok: true, status: 200, latencyMs: 120 }
   const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
   await using setup = await createAppFixture({
     width: 110,
