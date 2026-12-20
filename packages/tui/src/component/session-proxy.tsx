@@ -9,6 +9,7 @@ import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
+import { DialogPxpoolCatalog, DialogPxpoolLease, PXPOOL_BROWSE, PXPOOL_NEW, isPxpoolProfile } from "./session-pxpool"
 
 /** Session metadata key that stores the selected proxy profile identifier. */
 export const ProxyProfileMetadataKey = "opencode-fork.proxyProfile"
@@ -63,11 +64,53 @@ export function DialogProxy(props: {
       return response.data
     },
   )
+  const [leases] = createResource(
+    () =>
+      (props.sessionID ? data.session.get(props.sessionID)?.location?.directory : undefined) ??
+      location.ref?.directory ??
+      data.location.default().directory,
+    async (directory) => {
+      try {
+        const response = await client.api.experimental.pxpool.leases({ location: { directory } })
+        return response.data
+      } catch {
+        // PXPool is optional; a runtime without it or an unconfigured token still shows static profiles.
+        return []
+      }
+    },
+  )
+  const directory = () =>
+    (props.sessionID ? data.session.get(props.sessionID)?.location?.directory : undefined) ??
+    location.ref?.directory ??
+    data.location.default().directory
+  const activeLease = () => {
+    const profile = current()
+    return (leases() ?? []).find((lease) => lease.profileId === profile && lease.status === "active")
+  }
   const current = () => {
     if (!props.sessionID) return props.pending ?? DEFAULT_PROXY
     const session = data.session.get(props.sessionID)
     const value = metadataOf(session)[ProxyProfileMetadataKey]
     return typeof value === "string" && value.length > 0 ? value : DEFAULT_PROXY
+  }
+  const leaseSummary = (profile: string) => {
+    const lease = (leases() ?? []).find((item) => item.profileId === profile)
+    if (!lease) return "PXPool access (not enabled in this server)"
+    if (lease.status === "starting") return "PXPool access is starting…"
+    if (lease.status === "failed") return `PXPool access failed${lease.error ? `: ${lease.error}` : ""}`
+    if (lease.status !== "active") return `PXPool access is ${lease.status}`
+    const url = lease.httpUrl ?? lease.socksUrl ?? ""
+    const exit = lease.exitIp ? ` · exit ${lease.exitIp}` : ""
+    return `${url}${exit}${lease.owned ? " · owned" : " · reused"}`
+  }
+  const pxpoolProfile = () => {
+    const profile = current()
+    if (!isPxpoolProfile(profile)) return undefined
+    const lease = activeLease()
+    if (lease) return profile
+    // Keep a starting lease selectable; a failed or missing one is flagged unavailable below.
+    const pending = (leases() ?? []).find((item) => item.profileId === profile && item.status === "starting")
+    return pending ? profile : undefined
   }
   const apply = (profile: string | undefined) => {
     if (saving()) return
@@ -114,6 +157,14 @@ export function DialogProxy(props: {
         current: active === DEFAULT_PROXY,
       },
     ]
+    const selectedPxpool = current()
+    if (isPxpoolProfile(selectedPxpool) && !list.some((profile) => profile.id === selectedPxpool))
+      entries.push({
+        title: selectedPxpool,
+        value: selectedPxpool,
+        description: leaseSummary(selectedPxpool),
+        current: true,
+      })
     for (const profile of list) {
       entries.push({
         title: profile.id,
@@ -122,18 +173,58 @@ export function DialogProxy(props: {
         current: active === profile.id,
       })
     }
+    entries.push(
+      {
+        title: "New proxy (OpenCode check OK)",
+        value: PXPOOL_NEW,
+        description: "Enable a PXPool access whose OpenCode check passed",
+        category: "PXPool",
+      },
+      {
+        title: "Browse PXPool catalog…",
+        value: PXPOOL_BROWSE,
+        description: "Pick any enableable PXPool access",
+        category: "PXPool",
+      },
+    )
     return entries
   }
   const unavailable = () => {
     const active = current()
     if (active === DEFAULT_PROXY) return undefined
+    if (isPxpoolProfile(active)) return pxpoolProfile() === active ? undefined : active
     const list = profiles()
     if (list === undefined) return undefined
     return list.some((profile) => profile.id === active) ? undefined : active
   }
   const loading = () => profiles.loading
   const failed = () => profiles.error
-  const focusCurrent = () => current() !== DEFAULT_PROXY && (profiles() ?? []).some((item) => item.id === current())
+  const focusCurrent = () => {
+    const active = current()
+    if (active === DEFAULT_PROXY) return false
+    if (isPxpoolProfile(active)) return true
+    return (profiles() ?? []).some((item) => item.id === active)
+  }
+  const openPxpool = (value: string) => {
+    dialog.replace(() =>
+      value === PXPOOL_NEW ? (
+        <DialogPxpoolLease
+          sessionID={props.sessionID}
+          pending={props.pending}
+          directory={directory()}
+          onSelect={props.onSelect}
+        />
+      ) : (
+        <DialogPxpoolCatalog
+          sessionID={props.sessionID}
+          pending={props.pending}
+          directory={directory()}
+          onSelect={props.onSelect}
+        />
+      ),
+    )
+  }
+  const hasProfiles = () => (profiles() ?? []).length > 0
 
   return (
     <Show
@@ -151,8 +242,8 @@ export function DialogProxy(props: {
         description={
           unavailable()
             ? `Current profile "${unavailable()}" is unavailable`
-            : !loading() && !failed() && (profiles() ?? []).length === 0
-              ? "No proxy profiles are configured"
+            : !loading() && !failed() && !hasProfiles()
+              ? "No static proxy profiles are configured; PXPool accesses are available above"
               : props.sessionID
                 ? undefined
                 : "Applies to the next session created from this screen"
@@ -161,13 +252,9 @@ export function DialogProxy(props: {
         current={current()}
         focusCurrent={focusCurrent()}
         options={options()}
-        emptyView={
-          <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET} flexDirection="column">
-            <text fg={theme.text.muted}>No proxy profiles are configured</text>
-          </box>
-        }
         onSelect={(option) => {
           if (option.value === DEFAULT_PROXY) apply(undefined)
+          else if (option.value === PXPOOL_NEW || option.value === PXPOOL_BROWSE) openPxpool(option.value)
           else apply(option.value)
         }}
       />
@@ -226,15 +313,24 @@ export async function runProxyCommand(
     return
   }
   try {
-    const response = await context.client.experimental.proxy.list({
-      location: {
-        directory:
-          (sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined) ?? context.directory,
-      },
-    })
-    if (!response.data.some((item) => item.id === profile)) {
-      context.toast.show({ message: `Proxy profile "${profile}" is not configured`, variant: "error" })
-      return
+    const directory =
+      (sessionID ? context.data.session.get(sessionID)?.location?.directory : undefined) ?? context.directory
+    if (isPxpoolProfile(profile)) {
+      const leases = await context.client.experimental.pxpool.leases({ location: { directory } })
+      const active = leases.data.some((lease) => lease.profileId === profile && lease.status === "active")
+      if (!active) {
+        context.toast.show({
+          message: `PXPool proxy "${profile}" is not enabled; use /proxy to enable it`,
+          variant: "error",
+        })
+        return
+      }
+    } else {
+      const response = await context.client.experimental.proxy.list({ location: { directory } })
+      if (!response.data.some((item) => item.id === profile)) {
+        context.toast.show({ message: `Proxy profile "${profile}" is not configured`, variant: "error" })
+        return
+      }
     }
     if (!sessionID) {
       setPending()

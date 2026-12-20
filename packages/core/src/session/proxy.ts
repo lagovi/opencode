@@ -2,13 +2,15 @@ export * as SessionProxy from "./proxy.js"
 
 import path from "path"
 import { Schema } from "effect"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
 import { Proxy } from "@opencode/schema/proxy"
+import { Pxpool } from "@opencode/schema/pxpool"
 import { ProxyAgentFactory } from "#proxy-agent"
 import type { Handle, Tls } from "./proxy-agent-types.js"
+import { SessionPxpool } from "./pxpool.js"
 
 /** Fork-owned configuration file, read from the global config directory on every lookup. */
 export const CONFIG_FILE = "opencode-fork.json"
@@ -59,8 +61,7 @@ export function parseUrl(id: string, raw: string): URL | ProxyError {
   }
   if (!SUPPORTED_PROTOCOLS.has(url.protocol)) return invalidUrl(id, "uses an unsupported protocol")
   if (!url.hostname) return invalidUrl(id, "is missing a host")
-  if ((url.protocol === "socks5:" || url.protocol === "socks:") && !url.port)
-    return invalidUrl(id, "is missing a port")
+  if ((url.protocol === "socks5:" || url.protocol === "socks:") && !url.port) return invalidUrl(id, "is missing a port")
   if (url.pathname !== "/" && url.pathname !== "") return invalidUrl(id, "must not include a path")
   if (url.search || url.hash) return invalidUrl(id, "must not include query parameters or a fragment")
   return url
@@ -74,27 +75,28 @@ export function redact(url: URL): string {
   return copy.href
 }
 
-const load = Effect.fnUntraced(function* (
-  fs: FSUtil.Interface,
-  global: Global.Interface,
-) {
-    const text = yield* fs
-      .readFileStringSafe(path.join(global.config, CONFIG_FILE))
-      .pipe(Effect.mapError(() => new ProxyError({ message: "Proxy configuration could not be read" })))
-    if (text === undefined) return []
-    const decoded = yield* decodeConfig(text).pipe(
-      Effect.mapError(() => new ProxyError({ message: "Proxy configuration is invalid JSON or schema" })),
-    )
-    const profiles: Array<Resolved> = []
-    for (const [id, item] of Object.entries(decoded.proxies ?? {})) {
-      if (id.length === 0 || id !== id.trim()) return yield* Effect.fail(invalidUrl(id, "has an invalid profile name"))
-      if (id.toLowerCase() === "default")
-        return yield* Effect.fail(new ProxyError({ message: `Proxy profile name "default" is reserved` }))
-      const url = parseUrl(id, item.url)
-      if (url instanceof ProxyError) return yield* Effect.fail(url)
-      profiles.push({ id, url: url.href, display: redact(url), canonical: url.href })
-    }
-    return profiles.sort((a, b) => a.id.localeCompare(b.id))
+const load = Effect.fnUntraced(function* (fs: FSUtil.Interface, global: Global.Interface) {
+  const text = yield* fs
+    .readFileStringSafe(path.join(global.config, CONFIG_FILE))
+    .pipe(Effect.mapError(() => new ProxyError({ message: "Proxy configuration could not be read" })))
+  if (text === undefined) return []
+  const decoded = yield* decodeConfig(text).pipe(
+    Effect.mapError(() => new ProxyError({ message: "Proxy configuration is invalid JSON or schema" })),
+  )
+  const profiles: Array<Resolved> = []
+  for (const [id, item] of Object.entries(decoded.proxies ?? {})) {
+    if (id.length === 0 || id !== id.trim()) return yield* Effect.fail(invalidUrl(id, "has an invalid profile name"))
+    if (id.toLowerCase() === "default")
+      return yield* Effect.fail(new ProxyError({ message: `Proxy profile name "default" is reserved` }))
+    if (Pxpool.isProfileId(id))
+      return yield* Effect.fail(
+        new ProxyError({ message: `Proxy profile name prefix "${Pxpool.ProfilePrefix}" is reserved` }),
+      )
+    const url = parseUrl(id, item.url)
+    if (url instanceof ProxyError) return yield* Effect.fail(url)
+    profiles.push({ id, url: url.href, display: redact(url), canonical: url.href })
+  }
+  return profiles.sort((a, b) => a.id.localeCompare(b.id))
 })
 
 export const layer = Layer.effect(
@@ -111,6 +113,7 @@ export const layer = Layer.effect(
 
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
+    const pxpool = Option.getOrUndefined(yield* Effect.serviceOption(SessionPxpool.Service))
 
     const list: Interface["list"] = Effect.fn("SessionProxy.list")(function* () {
       const profiles = yield* load(fs, global)
@@ -118,6 +121,11 @@ export const layer = Layer.effect(
     })
 
     const resolve: Interface["resolve"] = Effect.fn("SessionProxy.resolve")(function* (id: string) {
+      if (Pxpool.isProfileId(id)) {
+        if (!pxpool)
+          return yield* Effect.fail(new ProxyError({ message: "PXPool profiles are not available in this runtime" }))
+        return yield* pxpool.resolve(id).pipe(Effect.mapError((error) => new ProxyError({ message: error.message })))
+      }
       const profiles = yield* load(fs, global)
       const found = profiles.find((profile) => profile.id === id)
       if (!found) return yield* Effect.fail(new ProxyError({ message: `Proxy profile "${id}" is not configured` }))
@@ -145,5 +153,5 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [FSUtil.node, Global.node],
+  deps: [FSUtil.node, Global.node, SessionPxpool.node],
 })

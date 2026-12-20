@@ -402,6 +402,16 @@ import type {
   WebsearchQueryOutput,
   ExperimentalProxyListInput,
   ExperimentalProxyListOutput,
+  ExperimentalPxpoolCatalogInput,
+  ExperimentalPxpoolCatalogOutput,
+  ExperimentalPxpoolLeasesInput,
+  ExperimentalPxpoolLeasesOutput,
+  ExperimentalPxpoolLeaseInput,
+  ExperimentalPxpoolLeaseOutput,
+  ExperimentalPxpoolEnableInput,
+  ExperimentalPxpoolEnableOutput,
+  ExperimentalPxpoolReleaseInput,
+  ExperimentalPxpoolReleaseOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -2551,6 +2561,57 @@ const EndpointExperimentalProxyList = (raw: RawClient["server.proxy"]) => (input
 
 const adaptGroupExperimentalProxy = (raw: RawClient["server.proxy"]) => ({ list: EndpointExperimentalProxyList(raw) })
 
+const EndpointExperimentalPxpoolCatalog =
+  (raw: RawClient["server.pxpool"]) => (input?: ExperimentalPxpoolCatalogInput) =>
+    preserveEffect<ExperimentalPxpoolCatalogOutput>()(
+      raw["pxpool.catalog"]({ query: { location: input?.["location"], refresh: input?.["refresh"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalPxpoolLeases = (raw: RawClient["server.pxpool"]) => (input?: ExperimentalPxpoolLeasesInput) =>
+  preserveEffect<ExperimentalPxpoolLeasesOutput>()(
+    raw["pxpool.leases"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalPxpoolLease = (raw: RawClient["server.pxpool"]) => (input: ExperimentalPxpoolLeaseInput) =>
+  preserveEffect<ExperimentalPxpoolLeaseOutput>()(
+    raw["pxpool.lease"]({ params: { leaseID: input["leaseID"] }, query: { location: input["location"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointExperimentalPxpoolEnable = (raw: RawClient["server.pxpool"]) => (input?: ExperimentalPxpoolEnableInput) =>
+  preserveEffect<ExperimentalPxpoolEnableOutput>()(
+    raw["pxpool.enable"]({
+      query: { location: input?.["location"] },
+      payload: {
+        mode: input?.["mode"],
+        accessId: input?.["accessId"],
+        sessionID: input?.["sessionID"],
+        transport: input?.["transport"],
+      },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalPxpoolRelease =
+  (raw: RawClient["server.pxpool"]) => (input: ExperimentalPxpoolReleaseInput) =>
+    preserveEffect<ExperimentalPxpoolReleaseOutput>()(
+      raw["pxpool.release"]({
+        params: { leaseID: input["leaseID"] },
+        query: { location: input["location"] },
+        payload: {},
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const adaptGroupExperimentalPxpool = (raw: RawClient["server.pxpool"]) => ({
+  catalog: EndpointExperimentalPxpoolCatalog(raw),
+  leases: EndpointExperimentalPxpoolLeases(raw),
+  lease: EndpointExperimentalPxpoolLease(raw),
+  enable: EndpointExperimentalPxpoolEnable(raw),
+  release: EndpointExperimentalPxpoolRelease(raw),
+})
+
 const EndpointExperimentalUsageLimits = (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageLimitsInput) =>
   preserveEffect<ExperimentalUsageLimitsOutput>()(
     raw["usage.limits"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
@@ -2609,6 +2670,7 @@ const adaptClient = (raw: RawClient) => {
       debug: adaptGroupExperimentalDebug(raw["server.debug"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       proxy: adaptGroupExperimentalProxy(raw["server.proxy"]),
+      pxpool: adaptGroupExperimentalPxpool(raw["server.pxpool"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),

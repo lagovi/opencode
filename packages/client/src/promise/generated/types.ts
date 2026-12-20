@@ -525,6 +525,19 @@ export type WebSearchResult = { url: string; title?: string; content?: string; t
 
 export type ProxyProfile = { id: string; url: string }
 
+export type PxpoolConstraints = {
+  mixedPort: boolean
+  sharedTunnel: boolean
+  standardAccessOnly: boolean
+  automaticSelection: boolean
+}
+
+export type PxpoolInstance = { id: string; alive: boolean; httpPort?: number; socksPort?: number; owner?: string }
+
+export type PxpoolLeaseStatus = "starting" | "active" | "failed" | "releasing" | "released"
+
+export type PxpoolTransport = "http" | "socks5"
+
 export type UsageLimitsMeter = { percent: number; limited: boolean; resetsAt: number }
 
 export type ConfigModelShort = string
@@ -1358,6 +1371,46 @@ export type PushBell = { level: PushLevel; until?: number }
 export type VcsInfo = { provider?: string; branch: VcsBranch }
 
 export type WebSearchProvider = { id: WebSearchID; name: string }
+
+export type PxpoolServer = {
+  id: string
+  family: string
+  channel?: string
+  server?: string
+  countryCode?: string
+  countryName?: string
+  exitIp?: string
+  exitIps: Array<string>
+  summaryVerdict?: string
+  opencodeVerdict?: string
+  fraudScore?: number
+  latencyMs?: number
+  state?: string
+  canEnable: boolean
+  canCheck: boolean
+  constraints?: PxpoolConstraints
+  instances: Array<PxpoolInstance>
+}
+
+export type PxpoolLease = {
+  id: string
+  profileId: string
+  accessId: string
+  instanceId?: string
+  owned: boolean
+  status: PxpoolLeaseStatus
+  transport?: PxpoolTransport
+  httpUrl?: string
+  socksUrl?: string
+  httpPort?: number
+  socksPort?: number
+  exitIp?: string
+  exitIps: Array<string>
+  error?: string
+  sessionIDs: Array<string>
+  createdAt: number
+  updatedAt: number
+}
 
 export type UsageLimitsGo = { rolling: UsageLimitsMeter; weekly: UsageLimitsMeter; monthly: UsageLimitsMeter }
 
@@ -2831,6 +2884,13 @@ export type PushDevice = {
   paused: boolean
   sessions: { [x: string]: PushBell }
   time: { created: number; updated: number }
+}
+
+export type PxpoolCatalog = {
+  generatedAt: string
+  warnings: { [x: string]: string }
+  stale: { [x: string]: boolean }
+  servers: Array<PxpoolServer>
 }
 
 export type SessionInboxMove = {
@@ -5950,6 +6010,43 @@ export type WebsearchQueryOutput = {
 export type ExperimentalProxyListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type ExperimentalProxyListOutput = { location: LocationPublicRef; data: Array<ProxyProfile> }
+
+export type ExperimentalPxpoolCatalogInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly refresh?: "0" | "1" | undefined
+}
+
+export type ExperimentalPxpoolCatalogOutput = { location: LocationPublicRef; data: PxpoolCatalog }
+
+export type ExperimentalPxpoolLeasesInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalPxpoolLeasesOutput = { location: LocationPublicRef; data: Array<PxpoolLease> }
+
+export type ExperimentalPxpoolLeaseInput = {
+  readonly leaseID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalPxpoolLeaseOutput = { location: LocationPublicRef; data: PxpoolLease }
+
+export type ExperimentalPxpoolEnableInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly mode?: "opencode" | "access" | undefined
+  readonly accessId?: string | undefined
+  readonly sessionID?: string | undefined
+  readonly transport?: ("http" | "socks5") | undefined
+}
+
+export type ExperimentalPxpoolEnableOutput = { location: LocationPublicRef; data: PxpoolLease }
+
+export type ExperimentalPxpoolReleaseInput = {
+  readonly leaseID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalPxpoolReleaseOutput = { location: LocationPublicRef; data: PxpoolLease }
 
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

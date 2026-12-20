@@ -3219,6 +3219,72 @@ declare module "opencode:plugin" {
     until?: number
   }
 
+  export type PxpoolCatalog = {
+    generatedAt: string
+    warnings: Record<string, string>
+    stale: Record<string, boolean>
+    servers: PxpoolServer[]
+  }
+
+  export type PxpoolConstraints = {
+    mixedPort: boolean
+    sharedTunnel: boolean
+    standardAccessOnly: boolean
+    automaticSelection: boolean
+  }
+
+  export type PxpoolInstance = {
+    id: string
+    alive: boolean
+    httpPort?: number
+    socksPort?: number
+    owner?: string
+  }
+
+  export type PxpoolLease = {
+    id: string
+    profileId: string
+    accessId: string
+    instanceId?: string
+    owned: boolean
+    status: PxpoolLeaseStatus
+    transport?: PxpoolTransport
+    httpUrl?: string
+    socksUrl?: string
+    httpPort?: number
+    socksPort?: number
+    exitIp?: string
+    exitIps: string[]
+    error?: string
+    sessionIDs: string[]
+    createdAt: number
+    updatedAt: number
+  }
+
+  export type PxpoolLeaseStatus = "starting" | "active" | "failed" | "releasing" | "released"
+
+  export type PxpoolServer = {
+    id: string
+    family: string
+    channel?: string
+    server?: string
+    countryCode?: string
+    countryName?: string
+    exitIp?: string
+    exitIps: string[]
+    summaryVerdict?: string
+    opencodeVerdict?: string
+    fraudScore?: number
+    latencyMs?: number
+    state?: string
+    canEnable: boolean
+    canCheck: boolean
+    constraints?: PxpoolConstraints
+    instances: PxpoolInstance[]
+  }
+
+  export type PxpoolTransport = "http" | "socks5"
+
   export type ReferenceGitSource = {
     type: "git"
     repository: string
@@ -5447,6 +5513,45 @@ declare module "opencode:plugin" {
             until?: number
           }) => Promise<PushSettings>
         }
+      }
+      pxpool: {
+        catalog: (input?: {
+          location?: { directory?: string }
+          refresh?: "0" | "1"
+        }) => Promise<{
+          location: LocationPublicRef
+          data: PxpoolCatalog
+        }>
+        enable: (input?: {
+          location?: { directory?: string }
+          mode?: "opencode" | "access"
+          accessId?: string
+          sessionID?: string
+          transport?: PxpoolTransport
+        }) => Promise<{
+          location: LocationPublicRef
+          data: PxpoolLease
+        }>
+        lease: (input: {
+          leaseID: string
+          location?: { directory?: string }
+        }) => Promise<{
+          location: LocationPublicRef
+          data: PxpoolLease
+        }>
+        leases: (input?: {
+          location?: { directory?: string }
+        }) => Promise<{
+          location: LocationPublicRef
+          data: PxpoolLease[]
+        }>
+        release: (input: {
+          leaseID: string
+          location?: { directory?: string }
+        }) => Promise<{
+          location: LocationPublicRef
+          data: PxpoolLease
+        }>
       }
       secret: {
         list: (input?: {

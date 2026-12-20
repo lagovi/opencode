@@ -13924,6 +13924,239 @@ pub struct ExperimentalProxyListOutput {
     pub data: Vec<ProxyProfile>,
 }
 
+literal_enum! {
+ExperimentalPxpoolCatalogInputRefresh {
+    V0 => "0",
+    V1 => "1",
+}
+}
+
+/// Input of `Client::experimental_pxpool_catalog`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolCatalogInput {
+    pub location: Option<LocationQueryInput>,
+    pub refresh: Option<ExperimentalPxpoolCatalogInputRefresh>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PxpoolConstraints {
+    #[serde(rename = "mixedPort")]
+    pub mixed_port: bool,
+    #[serde(rename = "sharedTunnel")]
+    pub shared_tunnel: bool,
+    #[serde(rename = "standardAccessOnly")]
+    pub standard_access_only: bool,
+    #[serde(rename = "automaticSelection")]
+    pub automatic_selection: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PxpoolInstance {
+    pub id: String,
+    pub alive: bool,
+    #[serde(
+        rename = "httpPort",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub http_port: Option<f64>,
+    #[serde(
+        rename = "socksPort",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub socks_port: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PxpoolServer {
+    pub id: String,
+    pub family: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(rename = "countryCode", default, skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
+    #[serde(rename = "countryName", default, skip_serializing_if = "Option::is_none")]
+    pub country_name: Option<String>,
+    #[serde(rename = "exitIp", default, skip_serializing_if = "Option::is_none")]
+    pub exit_ip: Option<String>,
+    #[serde(rename = "exitIps")]
+    pub exit_ips: Vec<String>,
+    #[serde(rename = "summaryVerdict", default, skip_serializing_if = "Option::is_none")]
+    pub summary_verdict: Option<String>,
+    #[serde(rename = "opencodeVerdict", default, skip_serializing_if = "Option::is_none")]
+    pub opencode_verdict: Option<String>,
+    #[serde(
+        rename = "fraudScore",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fraud_score: Option<f64>,
+    #[serde(
+        rename = "latencyMs",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub latency_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(rename = "canEnable")]
+    pub can_enable: bool,
+    #[serde(rename = "canCheck")]
+    pub can_check: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<PxpoolConstraints>,
+    pub instances: Vec<PxpoolInstance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PxpoolCatalog {
+    #[serde(rename = "generatedAt")]
+    pub generated_at: String,
+    pub warnings: IndexMap<String, String>,
+    pub stale: IndexMap<String, bool>,
+    pub servers: Vec<PxpoolServer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalPxpoolCatalogOutput {
+    pub location: LocationPublicRef,
+    pub data: PxpoolCatalog,
+}
+
+/// Input of `Client::experimental_pxpool_leases`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolLeasesInput {
+    pub location: Option<LocationQueryInput>,
+}
+
+literal_enum! {
+/// `Pxpool.LeaseStatus`
+PxpoolLeaseStatus {
+    Starting => "starting",
+    Active => "active",
+    Failed => "failed",
+    Releasing => "releasing",
+    Released => "released",
+}
+}
+
+literal_enum! {
+/// `Pxpool.Transport`
+PxpoolTransport {
+    Http => "http",
+    Socks5 => "socks5",
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PxpoolLease {
+    pub id: String,
+    #[serde(rename = "profileId")]
+    pub profile_id: String,
+    #[serde(rename = "accessId")]
+    pub access_id: String,
+    #[serde(rename = "instanceId", default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
+    pub owned: bool,
+    pub status: PxpoolLeaseStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<PxpoolTransport>,
+    #[serde(rename = "httpUrl", default, skip_serializing_if = "Option::is_none")]
+    pub http_url: Option<String>,
+    #[serde(rename = "socksUrl", default, skip_serializing_if = "Option::is_none")]
+    pub socks_url: Option<String>,
+    #[serde(
+        rename = "httpPort",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub http_port: Option<f64>,
+    #[serde(
+        rename = "socksPort",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub socks_port: Option<f64>,
+    #[serde(rename = "exitIp", default, skip_serializing_if = "Option::is_none")]
+    pub exit_ip: Option<String>,
+    #[serde(rename = "exitIps")]
+    pub exit_ips: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(rename = "sessionIDs")]
+    pub session_i_ds: Vec<String>,
+    #[serde(rename = "createdAt", serialize_with = "crate::ser::number")]
+    pub created_at: f64,
+    #[serde(rename = "updatedAt", serialize_with = "crate::ser::number")]
+    pub updated_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalPxpoolLeasesOutput {
+    pub location: LocationPublicRef,
+    pub data: Vec<PxpoolLease>,
+}
+
+/// Input of `Client::experimental_pxpool_lease`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolLeaseInput {
+    pub lease_id: String,
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentalPxpoolLeaseOutput {
+    pub location: LocationPublicRef,
+    pub data: PxpoolLease,
+}
+
+literal_enum! {
+ExperimentalPxpoolEnableInputMode {
+    Opencode => "opencode",
+    Access => "access",
+}
+}
+
+/// Input of `Client::experimental_pxpool_enable`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolEnableInput {
+    pub location: Option<LocationQueryInput>,
+    pub mode: Option<ExperimentalPxpoolEnableInputMode>,
+    pub access_id: Option<String>,
+    pub session_id: Option<String>,
+    pub transport: Option<PxpoolTransport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentalPxpoolEnableOutput {
+    pub location: LocationPublicRef,
+    pub data: PxpoolLease,
+}
+
+/// Input of `Client::experimental_pxpool_release`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolReleaseInput {
+    pub lease_id: String,
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentalPxpoolReleaseOutput {
+    pub location: LocationPublicRef,
+    pub data: PxpoolLease,
+}
+
 /// Input of `Client::experimental_usage_limits`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalUsageLimitsInput {

@@ -2,6 +2,24 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-017 — Implement PXPool integration Phase 1 and add an OpenCode-checked proxy menu item
+
+**Date:** 2026-12-20
+
+**Status:** Implemented and verified by unit/API/TUI tests and one live enable/reuse/resolve cycle; installed binary not rebuilt yet
+
+**Source:** User request to integrate PXPool LAN API v1, provision the bearer token, and add a `/proxy` menu item that switches to a new proxy address passing the OpenCode check
+
+- Implemented fork-owned `packages/schema/src/pxpool.ts`, `packages/core/src/session/pxpool.ts` (`SessionPxpool`), `packages/protocol/src/groups/pxpool.ts`, `packages/server/src/handlers/pxpool.ts`, and `packages/tui/src/component/session-pxpool.tsx`; wired them into `packages/core/src/instance.ts`, `packages/core/src/session/proxy.ts` (`SessionProxy.node` now depends on `SessionPxpool.node`), `packages/protocol/src/api.ts`, `packages/protocol/src/client.ts`, `packages/server/src/handlers.ts`, and `packages/client/script/generate.ts` (client generation).
+- `SessionPxpool` reads `<Global.config>/opencode-fork.json` `pxpool` section (`baseUrl` default `http://192.168.1.55:8765`, token file default `~/.config/pxpool/web-token`, `portRange` default `19100–19199`, `transport`, `releaseOnExit`). Token resolution: `PXPOOL_WEB_TOKEN`, then token file, then inline `pxpool.token`; the token is never returned or logged. Leases are persisted in `<Global.state>/opencode-fork-pxpool.json` with mode `0600`; stale active leases are reconciled against `GET /api/v1/instances` and marked failed if the instance is gone. Only owned instances are disabled on release or shutdown.
+- Experimental endpoints: `GET /api/experimental/pxpool/catalog?refresh=0|1`, `GET /api/experimental/pxpool/leases`, `GET /api/experimental/pxpool/leases/:leaseID`, `POST /api/experimental/pxpool/leases`, `POST /api/experimental/pxpool/leases/:leaseID/release`. `POST /leases` accepts `{mode?: "opencode"|"access", accessId?, sessionID?, transport?}` and returns immediately with a `starting` lease; `mode: "opencode"` selects the best `can_enable` access whose `checks.opencode.verdict == "OK"`, preferring an access with a live PXPool instance (instant reuse) before scoring by `summary` PASS, fraud score, and latency. Clients were regenerated (`bun run generate`), including the Rust API files.
+- `SessionProxy.resolve("pxpool:<access>")` resolves only active leases and fails closed otherwise; static profile ids starting with `pxpool:` are rejected. Model requests required no change.
+- TUI `/proxy` menu now includes `New proxy (OpenCode check OK)` (starts `mode: "opencode"` lease, polls lease status, applies `pxpool:<accessId>` to session metadata or the pending pre-session selection) and `Browse PXPool catalog…` (searchable list of `can_enable` accesses, with `summary`/`opencode` verdicts, fraud, latency, exit IP, warnings/stale; selecting starts that access). `pxpool:<access>` is accepted by `/proxy <profile>` only when an active lease exists; current PXPool selection shows lease summary and is marked unavailable when no active/starting lease exists.
+- Verified locally: `packages/core` typecheck passed (2,272 files); `packages/schema`, `packages/protocol`, `packages/server`, `packages/client`, `packages/tui` typechecks passed; `packages/core/test/session-pxpool.test.ts` (7 tests) and `session-proxy.test.ts` (4 tests) pass; `packages/server/test/pxpool.test.ts` (2 tests) and `proxy.test.ts` pass; `packages/tui/test/session-proxy.test.tsx` (7 tests) passes. Live against `http://192.168.1.55:8765` with the user-provided token written to `~/.config/pxpool/web-token` (0600): `mode: "opencode"` selected and reused the existing live `proton:ca-free-21` instance (`owned: false`, HTTP 18202), `SessionProxy.resolve` returned `http://192.168.1.55:18202`, and a request through it returned an egress IP (`134.82.71.170`); release left the manual instance alive. A first live attempt against `psiphon:31.3.154.204` failed inside PXPool with `operation_failed` after 90 s (`туннель не поднялся за 90 с`); the failure was surfaced sanitized and the lease was released. The PXPool server restarted several times during the day, and the job state file showed the failed job persisted.
+- Token provisioning: the local token file `~/.config/pxpool/web-token` was created from the token the user provided (mode `0600`); the token is not committed. For another machine, copy it from the server or set `PXPOOL_WEB_TOKEN`.
+
+**Consequences:** Sessions can now select a PXPool access from `/proxy`; the OpenCode-checked item prefers already-running accesses, which makes switching fast and avoids the slow/fragile Psiphon tunnel start when a checked live instance exists. TUI polls lease status while the progress dialog is open; closing it stops polling but leaves the lease in the server registry (release happens on session deletion or shutdown when `releaseOnExit` is true). Phase 2 items (policy selectors, check action, Proton conflict confirmation, CLI `--proxy`) remain in the backlog. The installed `opencodefork` binary has not been rebuilt with these changes yet.
+
 ## D-016 — Integrate PXPool LAN API as dynamic per-session proxy accesses
 
 **Date:** 2026-12-20
@@ -211,12 +229,12 @@ Use `dev` as the long-lived fork integration branch and short-lived feature bran
 
 **Source:** User-provided information
 
-| Name | Protocol | Endpoint |
-| --- | --- | --- |
-| Psiphon | SOCKS5 | `192.168.1.55:10808` |
-| Psiphon | HTTP/HTTPS | `192.168.1.55:18080` |
-| Proton via gost | SOCKS5 | `192.168.1.55:10809` |
-| Proton via gost | HTTP | `192.168.1.55:18081` |
+| Name            | Protocol   | Endpoint             |
+| --------------- | ---------- | -------------------- |
+| Psiphon         | SOCKS5     | `192.168.1.55:10808` |
+| Psiphon         | HTTP/HTTPS | `192.168.1.55:18080` |
+| Proton via gost | SOCKS5     | `192.168.1.55:10809` |
+| Proton via gost | HTTP       | `192.168.1.55:18081` |
 
 **Consequences:** The design must support both HTTP and SOCKS5 proxies and multiple named local-network endpoints. These entries are not yet verified runtime profiles and must not be treated as reachable until tested.
 

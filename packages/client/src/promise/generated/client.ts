@@ -406,6 +406,16 @@ import type {
   WebsearchQueryOutput,
   ExperimentalProxyListInput,
   ExperimentalProxyListOutput,
+  ExperimentalPxpoolCatalogInput,
+  ExperimentalPxpoolCatalogOutput,
+  ExperimentalPxpoolLeasesInput,
+  ExperimentalPxpoolLeasesOutput,
+  ExperimentalPxpoolLeaseInput,
+  ExperimentalPxpoolLeaseOutput,
+  ExperimentalPxpoolEnableInput,
+  ExperimentalPxpoolEnableOutput,
+  ExperimentalPxpoolReleaseInput,
+  ExperimentalPxpoolReleaseOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -2480,6 +2490,75 @@ export function make(options: ClientOptions) {
               query: { location: input?.["location"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+      },
+      pxpool: {
+        catalog: (input?: ExperimentalPxpoolCatalogInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolCatalogOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/pxpool/catalog`,
+              query: { location: input?.["location"], refresh: input?.["refresh"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        leases: (input?: ExperimentalPxpoolLeasesInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolLeasesOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/pxpool/leases`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        lease: (input: ExperimentalPxpoolLeaseInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolLeaseOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/pxpool/leases/${encodeURIComponent(input.leaseID)}`,
+              query: { location: input["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        enable: (input?: ExperimentalPxpoolEnableInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolEnableOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/pxpool/leases`,
+              query: { location: input?.["location"] },
+              body: {
+                mode: input?.["mode"],
+                accessId: input?.["accessId"],
+                sessionID: input?.["sessionID"],
+                transport: input?.["transport"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        release: (input: ExperimentalPxpoolReleaseInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolReleaseOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/pxpool/leases/${encodeURIComponent(input.leaseID)}/release`,
+              query: { location: input["location"] },
+              body: {},
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
               empty: false,
             },
             requestOptions,

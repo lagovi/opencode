@@ -49,6 +49,7 @@ import type { Reference } from "@opencode/schema/reference"
 import type { Worktree } from "@opencode/schema/worktree"
 import type { Vcs } from "@opencode/schema/vcs"
 import type { WebSearch } from "@opencode/schema/websearch"
+import type { Pxpool } from "@opencode/schema/pxpool"
 import type { UsageLimits } from "@opencode/schema/usage-limits"
 import type { Config } from "@opencode/schema/config"
 
@@ -3384,6 +3385,64 @@ export interface ExperimentalProxyApi<E = never> {
   readonly list: ExperimentalProxyListOperation<E>
 }
 
+export type ExperimentalPxpoolCatalogInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly refresh?: "0" | "1" | undefined
+}
+export type ExperimentalPxpoolCatalogOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Catalog }
+export type ExperimentalPxpoolCatalogOperation<E = never> = (
+  input?: ExperimentalPxpoolCatalogInput,
+) => Effect.Effect<ExperimentalPxpoolCatalogOutput, E>
+
+export type ExperimentalPxpoolLeasesInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalPxpoolLeasesOutput = {
+  readonly location: Location.PublicRef
+  readonly data: ReadonlyArray<Pxpool.Lease>
+}
+export type ExperimentalPxpoolLeasesOperation<E = never> = (
+  input?: ExperimentalPxpoolLeasesInput,
+) => Effect.Effect<ExperimentalPxpoolLeasesOutput, E>
+
+export type ExperimentalPxpoolLeaseInput = {
+  readonly leaseID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalPxpoolLeaseOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Lease }
+export type ExperimentalPxpoolLeaseOperation<E = never> = (
+  input: ExperimentalPxpoolLeaseInput,
+) => Effect.Effect<ExperimentalPxpoolLeaseOutput, E>
+
+export type ExperimentalPxpoolEnableInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly mode?: "opencode" | "access" | undefined
+  readonly accessId?: string | undefined
+  readonly sessionID?: string | undefined
+  readonly transport?: Pxpool.Transport | undefined
+}
+export type ExperimentalPxpoolEnableOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Lease }
+export type ExperimentalPxpoolEnableOperation<E = never> = (
+  input?: ExperimentalPxpoolEnableInput,
+) => Effect.Effect<ExperimentalPxpoolEnableOutput, E>
+
+export type ExperimentalPxpoolReleaseInput = {
+  readonly leaseID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalPxpoolReleaseOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Lease }
+export type ExperimentalPxpoolReleaseOperation<E = never> = (
+  input: ExperimentalPxpoolReleaseInput,
+) => Effect.Effect<ExperimentalPxpoolReleaseOutput, E>
+
+export interface ExperimentalPxpoolApi<E = never> {
+  readonly catalog: ExperimentalPxpoolCatalogOperation<E>
+  readonly leases: ExperimentalPxpoolLeasesOperation<E>
+  readonly lease: ExperimentalPxpoolLeaseOperation<E>
+  readonly enable: ExperimentalPxpoolEnableOperation<E>
+  readonly release: ExperimentalPxpoolReleaseOperation<E>
+}
+
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3694,6 +3753,7 @@ export interface AppApi<E = never> {
     readonly debug: ExperimentalDebugApi<E>
     readonly migration: ExperimentalMigrationApi<E>
     readonly proxy: ExperimentalProxyApi<E>
+    readonly pxpool: ExperimentalPxpoolApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>
     readonly config: ExperimentalConfigApi<E>

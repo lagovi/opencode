@@ -2,7 +2,9 @@
 
 Design for integrating the fork with the PXPool LAN API (`PXPool LAN API v1`) so sessions can use PXPool-managed proxy accesses on demand.
 
-**Status:** Design proposed; no implementation yet.
+**Status:** Phase 1 implemented (D-017); policy selectors and check/CLI actions remain Phase 2.
+
+**Verified implementation (D-017):** fork-owned files are `packages/schema/src/pxpool.ts`, `packages/core/src/session/pxpool.ts`, `packages/protocol/src/groups/pxpool.ts`, `packages/server/src/handlers/pxpool.ts`, and `packages/tui/src/component/session-pxpool.tsx`; tests are `packages/core/test/session-pxpool.test.ts`, `packages/server/test/pxpool.test.ts`, and the PXPool case in `packages/tui/test/session-proxy.test.tsx`. Live verification reused the existing `proton:ca-free-21` instance through the OpenCode-checked selection; a Psiphon enable attempt failed inside PXPool after 90 s and surfaced sanitized. See D-017 for verified details and remaining Phase 2 items.
 
 **Related documents:** [SESSION_PROXY.md](SESSION_PROXY.md), [DECISIONS.md](DECISIONS.md) (D-016), [BACKLOG.md](BACKLOG.md).
 
@@ -73,24 +75,24 @@ A PXPool access is not a fixed URL; enabling it creates an instance on the PXPoo
 
 ```ts
 interface Lease {
-  id: string                  // fork-local lease id
-  profileId: string           // "pxpool:<accessId>"
-  accessId: string            // "family:selector"
-  instanceId: string          // PXPool instance id, e.g. "s-..."
-  owned: boolean              // true only if this fork created the instance
-  host: string                // PXPool host from baseUrl
+  id: string // fork-local lease id
+  profileId: string // "pxpool:<accessId>"
+  accessId: string // "family:selector"
+  instanceId: string // PXPool instance id, e.g. "s-..."
+  owned: boolean // true only if this fork created the instance
+  host: string // PXPool host from baseUrl
   httpPort: number
   socksPort: number
-  httpUrl: string             // "http://192.168.1.55:19100"
-  socksUrl: string            // "socks5://192.168.1.55:19101"
+  httpUrl: string // "http://192.168.1.55:19100"
+  socksUrl: string // "socks5://192.168.1.55:19101"
   exitIp?: string
   exitIps: string[]
   transport: "http" | "socks5" // preferred URL for model traffic
   status: "starting" | "active" | "releasing" | "failed" | "released"
-  sessionID?: string          // optional binding for refcounting
+  sessionID?: string // optional binding for refcounting
   createdAt: number
   updatedAt: number
-  error?: string              // sanitized user-facing error
+  error?: string // sanitized user-facing error
 }
 ```
 
@@ -191,15 +193,15 @@ Extend the fork-owned `<Global.config>/opencode-fork.json`:
 
 ## Alternatives Considered
 
-| Option | Assessment |
-| --- | --- |
-| TUI calls PXPool API directly | Rejected: the bearer token would live in the TUI, leases would not survive/coordinate with Core, and model request resolution would not know active ports without extra state. Core + Protocol keeps token and lifecycle server-side. |
-| Lazily enable PXPool inside model request preparation | Rejected for the first implementation: enable jobs can take up to 900 seconds and serialize on the PXPool worker; blocking model requests is unacceptable. Selection in `/proxy` enables explicitly; model requests resolve only active leases and fail closed otherwise. |
-| Write dynamic PXPool profiles into `opencode-fork.json` | Rejected: config file becomes runtime-mutated, ports change per enable, stale entries accumulate, and static config validation may fail on ephemeral entries. Keep static config immutable and leases in a separate state file. |
-| Use `HTTP_PROXY`/`ALL_PROXY` process environment as the integration point | Rejected for per-session use: process-global and breaks concurrent sessions; PXPool's own example uses child-process env, which does not fit one server serving multiple sessions. |
-| Store a separate metadata key (`pxpoolAccess`) | Rejected: duplicates selection/precedence rules with `opencode-fork.proxyProfile`, complicates pre-session selection and switching, and risks conflicting static/dynamic keys. A reserved `pxpool:` namespace in the existing key is simpler. |
-| Auto-release immediately on every switch | Rejected for active sessions: disabling the port kills an in-flight stream. Use refcount + grace period or explicit release; only disable leases owned by this fork. |
-| Reuse every existing PXPool instance and disable it on release | Rejected: manual/other-client instances must not be touched. Reuse is allowed for use (`owned: false`), but release only drops our registry entry. |
+| Option                                                                    | Assessment                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TUI calls PXPool API directly                                             | Rejected: the bearer token would live in the TUI, leases would not survive/coordinate with Core, and model request resolution would not know active ports without extra state. Core + Protocol keeps token and lifecycle server-side.                                     |
+| Lazily enable PXPool inside model request preparation                     | Rejected for the first implementation: enable jobs can take up to 900 seconds and serialize on the PXPool worker; blocking model requests is unacceptable. Selection in `/proxy` enables explicitly; model requests resolve only active leases and fail closed otherwise. |
+| Write dynamic PXPool profiles into `opencode-fork.json`                   | Rejected: config file becomes runtime-mutated, ports change per enable, stale entries accumulate, and static config validation may fail on ephemeral entries. Keep static config immutable and leases in a separate state file.                                           |
+| Use `HTTP_PROXY`/`ALL_PROXY` process environment as the integration point | Rejected for per-session use: process-global and breaks concurrent sessions; PXPool's own example uses child-process env, which does not fit one server serving multiple sessions.                                                                                        |
+| Store a separate metadata key (`pxpoolAccess`)                            | Rejected: duplicates selection/precedence rules with `opencode-fork.proxyProfile`, complicates pre-session selection and switching, and risks conflicting static/dynamic keys. A reserved `pxpool:` namespace in the existing key is simpler.                             |
+| Auto-release immediately on every switch                                  | Rejected for active sessions: disabling the port kills an in-flight stream. Use refcount + grace period or explicit release; only disable leases owned by this fork.                                                                                                      |
+| Reuse every existing PXPool instance and disable it on release            | Rejected: manual/other-client instances must not be touched. Reuse is allowed for use (`owned: false`), but release only drops our registry entry.                                                                                                                        |
 
 ## Phased Plan
 
@@ -232,7 +234,9 @@ Follow the repository's package-local test rules; do not run `bun test` from the
 
 - **Core unit tests with a fake PXPool server** (local `Bun.serve` or injected `HttpClient`): bearer header present and token never leaked; catalog compacting and stale/warnings; 401/403/429/400/503 handling; enable request body and port pair; job polling success/failed/unknown; reuse of an alive external instance (`owned: false`); ownership prevents disabling manual instances; port allocation skips standard/used ports and handles occupied-port 400; Lantern mixed port; Proton conflict guard; single-flight duplicate selection; lease persistence/reconcile and shutdown release; `SessionProxy.resolve` active vs inactive PXPool profile and fail-closed behavior; agent cache invalidation on release.
 - **Server/Protocol tests:** catalog/leases/release endpoints with fake Core service or fake PXPool; location response; error mappings; no token in responses.
-- **TUI tests:** `/proxy` shows PXPool entries; catalog dialog loads/warnings; selecting starts lease and polls to active; metadata updates to `pxpool:<id>`; failure leaves metadata; home pending selection; release action; Proton warning; static profile behavior unchanged.
+- **TUI:** `/proxy` includes `New proxy (OpenCode check OK)` and `Browse PXPool catalog…`; lease progress is polled while the dialog is open; selection applies to session metadata or pending pre-session selection. Implemented as `packages/tui/src/component/session-pxpool.tsx`.
+- **Verified live (2026-12-20):** with the token in `~/.config/pxpool/web-token` (0600), `mode: "opencode"` selected `proton:ca-free-21` (live instance, `owned: false`, HTTP 18202), `SessionProxy.resolve` returned `http://192.168.1.55:18202`, and `https://api.ipify.org` through it returned `134.82.71.170`; release kept the manual instance alive. A Psiphon access enable failed inside PXPool after 90 s with `operation_failed`; the fork surfaced the sanitized guidance and released the lease.
+- **Open items:** Phase 2 policy selectors, `check` action, Proton shared-tunnel confirmation, capacity pre-check, and CLI `--proxy pxpool:<access>`.
 - **Generated clients:** run `bun run generate` from `packages/client` after Protocol changes; typecheck affected packages.
 - **Live verification (manual/opt-in, not CI):** provision local token, enable a PASS access on `19100+`, send a model request through the fork, verify egress/exit IP and session isolation, release and confirm `/api/v1/instances` no longer lists the fork-created instance; verify existing manual instances remain untouched.
 

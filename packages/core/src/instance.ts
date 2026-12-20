@@ -55,6 +55,7 @@ import { SessionCompaction } from "./session/compaction.js"
 import { SessionTitle } from "./session/title.js"
 import { SessionContext } from "./session/context.js"
 import { SessionProxy } from "./session/proxy.js"
+import { SessionPxpool } from "./session/pxpool.js"
 import { Skill } from "./skill.js"
 import { SkillInstructions } from "./skill/instructions.js"
 import { Snapshot } from "./snapshot.js"
@@ -127,6 +128,7 @@ const nodes = [
   SessionTitle.node,
   SessionContext.node,
   SessionProxy.node,
+  SessionPxpool.node,
   Snapshot.node,
   SessionRunnerLLM.node,
   ServerHandoff.node,

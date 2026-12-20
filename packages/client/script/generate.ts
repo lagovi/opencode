@@ -38,6 +38,7 @@ import { Worktree } from "@opencode/schema/worktree"
 import { AgentAttachment, FileAttachment, Prompt, PromptMention } from "@opencode/schema/prompt"
 import { PromptInput } from "@opencode/schema/prompt-input"
 import { Provider } from "@opencode/schema/provider"
+import { Pxpool } from "@opencode/schema/pxpool"
 import { Pty } from "@opencode/schema/pty"
 import { Push } from "@opencode/schema/push"
 import { PtyTicket } from "@opencode/schema/pty-ticket"
@@ -102,6 +103,7 @@ const effectTypeReferences = [
   ...namespaceTypes("Worktree", "@opencode/schema/worktree", Worktree),
   ...namespaceTypes("PromptInput", "@opencode/schema/prompt-input", PromptInput),
   ...namespaceTypes("Provider", "@opencode/schema/provider", Provider),
+  ...namespaceTypes("Pxpool", "@opencode/schema/pxpool", Pxpool),
   ...namespaceTypes("Pty", "@opencode/schema/pty", Pty),
   ...namespaceTypes("Push", "@opencode/schema/push", Push),
   ...namespaceTypes("PtyTicket", "@opencode/schema/pty-ticket", PtyTicket),

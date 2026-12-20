@@ -1,0 +1,804 @@
+export * as SessionPxpool from "./pxpool.js"
+
+import path from "path"
+import { Context, Effect, Layer, Option, Schema, Stream } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { makeGlobalNode } from "@opencode/util/effect/app-node"
+import { httpClient } from "@opencode/util/effect/app-node-platform"
+import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
+import { Pxpool } from "@opencode/schema/pxpool"
+import { Bus } from "../bus.js"
+import { SessionEvent } from "./event.js"
+
+/** Fork-owned configuration file shared with static proxy profiles. */
+export const CONFIG_FILE = "opencode-fork.json"
+/** Lease registry persisted in the global state directory. */
+export const STATE_FILE = "opencode-fork-pxpool.json"
+export const DEFAULT_BASE_URL = "http://192.168.1.55:8765"
+export const DEFAULT_TOKEN_FILE = "~/.config/pxpool/web-token"
+
+const DEFAULT_PORT_RANGE: readonly [number, number] = [19100, 19199]
+const STANDARD_PORTS = new Set([10808, 10809, 10812, 18080, 18081, 18092])
+const CATALOG_TTL_MS = 60_000
+const JOB_POLL_MS = 1_500
+const JOB_TIMEOUT_MS = 900_000
+const RELEASE_TIMEOUT_MS = 60_000
+const MAX_PORT_ATTEMPTS = 4
+
+export type ErrorCode = "invalid" | "conflict" | "unavailable" | "not_found"
+
+export class PxpoolError extends Schema.TaggedError<PxpoolError>()("SessionPxpool.PxpoolError", {
+  message: Schema.String,
+  code: Schema.Literals(["invalid", "conflict", "unavailable", "not_found"]),
+}) {}
+
+const fail = (message: string, code: ErrorCode = "unavailable") => new PxpoolError({ message, code })
+
+const PxpoolConfig = Schema.Struct({
+  baseUrl: Schema.optional(Schema.String),
+  token: Schema.optional(Schema.String),
+  tokenFile: Schema.optional(Schema.String),
+  portRange: Schema.optional(Schema.Tuple([Schema.Finite, Schema.Finite])),
+  transport: Schema.optional(Pxpool.Transport),
+  releaseOnExit: Schema.optional(Schema.Boolean),
+})
+type PxpoolConfig = typeof PxpoolConfig.Type
+
+const ConfigFile = Schema.Struct({
+  pxpool: Schema.optional(PxpoolConfig),
+})
+
+const decodeConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigFile), { onExcessProperty: "ignore" })
+const decodeLeases = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Pxpool.Lease)))
+
+interface Settings {
+  readonly baseUrl: string
+  readonly host: string
+  readonly token: string
+  readonly portRange: readonly [number, number]
+  readonly transport: Pxpool.Transport
+  readonly releaseOnExit: boolean
+}
+
+export interface Interface {
+  /** Compact PXPool catalog for UI selection. */
+  readonly catalog: (refresh?: boolean) => Effect.Effect<Pxpool.Catalog, PxpoolError>
+  /** Current leases, oldest first. */
+  readonly leases: () => Effect.Effect<ReadonlyArray<Pxpool.Lease>, PxpoolError>
+  readonly lease: (leaseID: string) => Effect.Effect<Pxpool.Lease, PxpoolError>
+  /**
+   * Start (or reuse) a lease for an access. With `mode: "opencode"` selects the best catalog access
+   * whose OpenCode check passed. Returns immediately with a starting lease; poll `lease` for progress.
+   */
+  readonly enable: (input: Pxpool.EnableInput) => Effect.Effect<Pxpool.Lease, PxpoolError>
+  /** Release leases by id, profile, or session binding. Owned instances are disabled on PXPool. */
+  readonly release: (input: Pxpool.ReleaseInput) => Effect.Effect<ReadonlyArray<Pxpool.Lease>, PxpoolError>
+  /** Resolve an active `pxpool:<access>` profile to its local proxy URL. Fails closed otherwise. */
+  readonly resolve: (
+    profileId: string,
+  ) => Effect.Effect<{ id: string; url: string; display: string; canonical: string }, PxpoolError>
+}
+
+export class Service extends Context.Service<Service, Interface>()("@opencode/SessionPxpool") {}
+
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+const text = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined)
+const number = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined
+const bool = (value: unknown): boolean => value === true
+const stringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : []
+
+function parseServer(raw: unknown): Pxpool.Server | undefined {
+  const item = record(raw)
+  if (!item) return undefined
+  const id = text(item.id)
+  const family = text(item.family)
+  if (!id || !family) return undefined
+  const exit = record(item.exit)
+  const checks = record(item.checks)
+  const summary = record(checks?.summary)
+  const opencode = record(checks?.opencode)
+  const status = record(item.status)
+  const capabilities = record(item.capabilities)
+  const constraints = record(capabilities?.constraints)
+  const instances = Array.isArray(status?.instances) ? status.instances : []
+  const channel = text(item.channel)
+  const server = text(item.server)
+  const countryCode = text(item.country_code)
+  const countryName = text(item.country_name)
+  const exitIp = text(exit?.ip)
+  const summaryVerdict = text(summary?.verdict)
+  const opencodeVerdict = text(opencode?.verdict)
+  const fraudScore = number(checks?.fraud_score)
+  const latencyMs = number(checks?.latency_ms)
+  const state = text(status?.state)
+  return {
+    id,
+    family,
+    ...(channel === undefined ? {} : { channel }),
+    ...(server === undefined ? {} : { server }),
+    ...(countryCode === undefined ? {} : { countryCode }),
+    ...(countryName === undefined ? {} : { countryName }),
+    ...(exitIp === undefined ? {} : { exitIp }),
+    exitIps: stringArray(exit?.ips),
+    ...(summaryVerdict === undefined ? {} : { summaryVerdict }),
+    ...(opencodeVerdict === undefined ? {} : { opencodeVerdict }),
+    ...(fraudScore === undefined ? {} : { fraudScore }),
+    ...(latencyMs === undefined ? {} : { latencyMs }),
+    ...(state === undefined ? {} : { state }),
+    canEnable: bool(capabilities?.can_enable),
+    canCheck: bool(capabilities?.can_check),
+    ...(constraints === undefined
+      ? {}
+      : {
+          constraints: {
+            mixedPort: bool(constraints.mixed_port),
+            sharedTunnel: bool(constraints.shared_tunnel),
+            standardAccessOnly: bool(constraints.standard_access_only),
+            automaticSelection: bool(constraints.automatic_selection),
+          },
+        }),
+    instances: instances.flatMap((entry): Pxpool.Instance[] => {
+      const value = record(entry)
+      const instanceID = text(value?.id)
+      if (!value || !instanceID) return []
+      const httpPort = number(value.http_port)
+      const socksPort = number(value.socks_port)
+      const owner = text(value.owner)
+      return [
+        {
+          id: instanceID,
+          alive: bool(value.alive),
+          ...(httpPort === undefined ? {} : { httpPort }),
+          ...(socksPort === undefined ? {} : { socksPort }),
+          ...(owner === undefined ? {} : { owner }),
+        },
+      ]
+    }),
+  }
+}
+
+function parseCatalog(raw: unknown): Pxpool.Catalog {
+  const body = record(raw) ?? {}
+  const warnings = record(body.warnings) ?? {}
+  const stale = record(body.stale) ?? {}
+  const servers = Array.isArray(body.servers) ? body.servers : []
+  return {
+    generatedAt: text(body.generated_at) ?? new Date().toISOString(),
+    warnings: Object.fromEntries(
+      Object.entries(warnings).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    ),
+    stale: Object.fromEntries(
+      Object.entries(stale).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+    ),
+    servers: servers.flatMap((entry) => {
+      const parsed = parseServer(entry)
+      return parsed ? [parsed] : []
+    }),
+  }
+}
+
+interface RawInstance {
+  readonly id: string
+  readonly family: string
+  readonly alive: boolean
+  readonly status: string
+  readonly httpPort?: number
+  readonly socksPort?: number
+  readonly exitIp?: string
+  readonly exitIps: string[]
+  readonly server?: string
+  readonly selectedServer?: string
+  readonly configId?: string
+  readonly owner?: string
+}
+
+function parseInstance(raw: unknown): RawInstance | undefined {
+  const item = record(raw)
+  const id = text(item?.id)
+  const family = text(item?.family)
+  if (!item || !id || !family) return undefined
+  const httpPort = number(item.http_port)
+  const socksPort = number(item.socks_port)
+  const exitIp = text(item.exit_ip)
+  const server = text(item.server)
+  const selectedServer = text(item.selected_server)
+  const configId = text(item.config_id)
+  const owner = text(item.owner)
+  return {
+    id,
+    family,
+    alive: bool(item.alive),
+    status: text(item.status) ?? "unknown",
+    ...(httpPort === undefined ? {} : { httpPort }),
+    ...(socksPort === undefined ? {} : { socksPort }),
+    ...(exitIp === undefined ? {} : { exitIp }),
+    exitIps: stringArray(item.exit_ips),
+    ...(server === undefined ? {} : { server }),
+    ...(selectedServer === undefined ? {} : { selectedServer }),
+    ...(configId === undefined ? {} : { configId }),
+    ...(owner === undefined ? {} : { owner }),
+  }
+}
+
+function matchesAccess(accessId: string, instance: RawInstance) {
+  const separator = accessId.indexOf(":")
+  if (separator <= 0) return false
+  const family = accessId.slice(0, separator)
+  const selector = accessId.slice(separator + 1)
+  if (family === "warp") return false
+  if (family === "proton") return instance.family === "proton" && instance.configId === selector
+  if (family === "lantern")
+    return instance.family === "lantern" && (instance.server === selector || instance.selectedServer === selector)
+  // Cloudflare and WARP-like automatic accesses have no selector field; any alive instance of that family serves them.
+  if (family === "cloudflare") return instance.family === "cloudflare"
+  return instance.family === family && instance.server === selector
+}
+
+const expandHome = (home: string, file: string) =>
+  file === "~" ? home : file.startsWith("~/") ? path.join(home, file.slice(2)) : file
+
+const loadSettings = Effect.fnUntraced(function* (fs: FSUtil.Interface, global: Global.Interface) {
+  const content = yield* fs
+    .readFileStringSafe(path.join(global.config, CONFIG_FILE))
+    .pipe(Effect.mapError(() => fail("PXPool configuration could not be read")))
+  let config: PxpoolConfig = {}
+  if (content !== undefined) {
+    const decoded = yield* decodeConfig(content).pipe(
+      Effect.mapError(() => fail("PXPool configuration is invalid JSON or schema")),
+    )
+    config = decoded.pxpool ?? {}
+  }
+  const baseUrl = config.baseUrl ?? DEFAULT_BASE_URL
+  let url: URL
+  try {
+    url = new URL(baseUrl)
+  } catch {
+    return yield* Effect.fail(fail("PXPool baseUrl is invalid", "invalid"))
+  }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname)
+    return yield* Effect.fail(fail("PXPool baseUrl must be an http(s) URL with a host", "invalid"))
+  if (url.search || url.hash)
+    return yield* Effect.fail(fail("PXPool baseUrl must not have query or fragment", "invalid"))
+
+  const tokenFile = expandHome(global.home, config.tokenFile ?? DEFAULT_TOKEN_FILE)
+  const fileToken = yield* fs.readFileStringSafe(tokenFile).pipe(Effect.orElseSucceed(() => undefined))
+  const token = process.env.PXPOOL_WEB_TOKEN?.trim() || fileToken?.trim() || config.token?.trim()
+  if (!token) return yield* Effect.fail(fail("PXPool token is not configured", "invalid"))
+
+  const range = config.portRange ?? DEFAULT_PORT_RANGE
+  const [start, end] = range
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1024 || end > 65535 || start > end)
+    return yield* Effect.fail(fail("PXPool portRange is invalid", "invalid"))
+
+  return {
+    baseUrl: url.origin,
+    host: url.hostname,
+    token,
+    portRange: [start, end] as const,
+    transport: config.transport ?? "http",
+    releaseOnExit: config.releaseOnExit ?? true,
+  } satisfies Settings
+})
+
+const sanitize = (value: string) => value.replace(/\s+/g, " ").trim().slice(0, 200)
+
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const fs = yield* FSUtil.Service
+    const global = yield* Global.Service
+    const http = yield* HttpClient.HttpClient
+    const scope = yield* Effect.scope
+    const bus = Option.getOrUndefined(yield* Effect.serviceOption(Bus.Service))
+    const leases = new Map<string, Pxpool.Lease>()
+    let catalogCache: { readonly at: number; readonly value: Pxpool.Catalog } | undefined
+    let loaded = false
+    let loadPromise: Promise<void> | undefined
+    let persistChain: Promise<void> = Promise.resolve()
+    const stateFile = path.join(global.state, STATE_FILE)
+
+    const persist = () => {
+      const snapshot = JSON.stringify([...leases.values()], null, 2)
+      persistChain = persistChain
+        .then(() => Effect.runPromise(fs.writeWithDirs(stateFile, snapshot, 0o600)))
+        .catch(() => {})
+      return persistChain
+    }
+
+    const ensureLoaded = () =>
+      Effect.promise(async () => {
+        if (loaded) return
+        if (loadPromise) return loadPromise
+        loadPromise = (async () => {
+          try {
+            const raw = await Effect.runPromise(
+              fs.readFileStringSafe(stateFile).pipe(Effect.orElseSucceed(() => undefined)),
+            )
+            if (!raw) return
+            const decoded = await Effect.runPromise(decodeLeases(raw).pipe(Effect.orElseSucceed(() => [])))
+            for (const lease of decoded) {
+              if (lease.status === "released") continue
+              // A lease left "starting" by a previous process can never complete; mark it failed.
+              const restored =
+                lease.status === "starting" ? { ...lease, status: "failed" as const, error: "interrupted" } : lease
+              leases.set(restored.id, restored)
+            }
+          } catch {
+            // A corrupt state file must not prevent startup.
+          } finally {
+            loaded = true
+            loadPromise = undefined
+          }
+        })()
+        return loadPromise
+      })
+
+    const updateLease = (lease: Pxpool.Lease) => {
+      leases.set(lease.id, lease)
+      void persist()
+      return lease
+    }
+
+    const requestJson = (settings: Settings, method: "GET" | "POST", pathname: string, body?: unknown) =>
+      Effect.gen(function* () {
+        const base = HttpClientRequest.make(method)(`${settings.baseUrl}${pathname}`).pipe(
+          HttpClientRequest.acceptJson,
+          HttpClientRequest.setHeader("Authorization", `Bearer ${settings.token}`),
+        )
+        const request = body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, body)
+        return yield* HttpClient.withScope(http)
+          .execute(request)
+          .pipe(
+            Effect.flatMap((response) =>
+              response.text.pipe(
+                Effect.map((raw) => {
+                  let parsed: unknown = undefined
+                  try {
+                    parsed = raw.length > 0 ? JSON.parse(raw) : undefined
+                  } catch {
+                    parsed = undefined
+                  }
+                  return { status: response.status, body: parsed }
+                }),
+              ),
+            ),
+            Effect.scoped,
+            Effect.timeoutOrElse({
+              duration: "30 seconds",
+              orElse: () => Effect.fail(fail("PXPool request timed out")),
+            }),
+            Effect.mapError((error) =>
+              error instanceof PxpoolError ? error : fail(`PXPool request failed: ${sanitize(String(error))}`),
+            ),
+          )
+      })
+
+    const checkStatus = (status: number, body: unknown, action: string): Effect.Effect<void, PxpoolError> => {
+      if (status >= 200 && status < 300) return Effect.void
+      const message = sanitize(text(record(body)?.error) ?? `HTTP ${status}`)
+      if (status === 401 || status === 403)
+        return Effect.fail(fail(`PXPool rejected credentials: ${message}`, "unavailable"))
+      if (status === 429) return Effect.fail(fail(`PXPool queue is full: ${message}`, "conflict"))
+      if (status === 409) return Effect.fail(fail(`PXPool conflict: ${message}`, "conflict"))
+      if (status === 400) return Effect.fail(fail(`PXPool rejected ${action}: ${message}`, "invalid"))
+      if (status === 404) return Effect.fail(fail(`PXPool not found: ${message}`, "not_found"))
+      return Effect.fail(fail(`PXPool ${action} failed: ${message}`, "unavailable"))
+    }
+
+    const fetchInstances = (settings: Settings) =>
+      Effect.gen(function* () {
+        const response = yield* requestJson(settings, "GET", "/api/v1/instances")
+        yield* checkStatus(response.status, response.body, "instances")
+        const list = record(response.body)?.instances
+        return (Array.isArray(list) ? list : []).flatMap((item) => {
+          const parsed = parseInstance(item)
+          return parsed ? [parsed] : []
+        })
+      })
+
+    const fetchCatalog = (settings: Settings, refresh: boolean) =>
+      Effect.gen(function* () {
+        const response = yield* requestJson(settings, "GET", refresh ? "/api/v1/servers?refresh=1" : "/api/v1/servers")
+        yield* checkStatus(response.status, response.body, "catalog")
+        return parseCatalog(response.body)
+      })
+
+    const waitJob = (settings: Settings, jobUrl: string, timeoutMs: number) =>
+      Effect.gen(function* () {
+        const deadline = Date.now() + timeoutMs
+        while (true) {
+          const response = yield* requestJson(settings, "GET", jobUrl)
+          yield* checkStatus(response.status, response.body, "job")
+          const job = record(record(response.body)?.job)
+          const status = text(job?.status)
+          if (status === "succeeded" || status === "failed" || status === "unknown") return job
+          if (Date.now() >= deadline) return undefined
+          yield* Effect.sleep(`${JOB_POLL_MS} millis`)
+        }
+      })
+
+    const reconcileLeases = () =>
+      Effect.gen(function* () {
+        const settings = yield* loadSettings(fs, global).pipe(Effect.orElseSucceed(() => undefined))
+        if (!settings) return
+        const instances = yield* fetchInstances(settings).pipe(Effect.orElseSucceed(() => undefined))
+        if (!instances) return
+        const alive = new Set(instances.filter((instance) => instance.alive).map((instance) => instance.id))
+        for (const lease of [...leases.values()]) {
+          if (lease.status !== "active" || !lease.instanceId) continue
+          // Another process may have disabled the instance; a stale lease must not keep claiming it is usable.
+          if (!alive.has(lease.instanceId)) {
+            updateLease({
+              ...lease,
+              status: "failed",
+              error: "PXPool instance is no longer alive",
+              updatedAt: Date.now(),
+            })
+          }
+        }
+      })
+
+    const usedPorts = (instances: readonly RawInstance[]) => {
+      const used = new Set<number>(STANDARD_PORTS)
+      for (const instance of instances) {
+        if (instance.httpPort !== undefined) used.add(instance.httpPort)
+        if (instance.socksPort !== undefined) used.add(instance.socksPort)
+      }
+      for (const lease of leases.values()) {
+        if (lease.status !== "active" && lease.status !== "starting") continue
+        if (lease.httpPort !== undefined) used.add(lease.httpPort)
+        if (lease.socksPort !== undefined) used.add(lease.socksPort)
+      }
+      return used
+    }
+
+    const nextPorts = (settings: Settings, used: Set<number>, mixed: boolean, skip = 0) => {
+      const [start, end] = settings.portRange
+      const candidates: Array<{ httpPort: number; socksPort: number }> = []
+      for (let port = start; port <= end; port += mixed ? 1 : 2) {
+        if (used.has(port)) continue
+        if (mixed) {
+          candidates.push({ httpPort: port, socksPort: port })
+          continue
+        }
+        if (port + 1 > end || used.has(port + 1)) continue
+        candidates.push({ httpPort: port, socksPort: port + 1 })
+      }
+      return candidates[skip]
+    }
+
+    const leaseUrls = (settings: Settings, httpPort: number, socksPort: number, transport: Pxpool.Transport) => ({
+      httpUrl: `http://${settings.host}:${httpPort}`,
+      socksUrl: `socks5://${settings.host}:${socksPort}`,
+      transport,
+    })
+
+    const releaseLease = (lease: Pxpool.Lease, settings: Settings | undefined) =>
+      Effect.gen(function* () {
+        if (lease.status === "releasing" || lease.status === "released") return
+        updateLease({ ...lease, status: "releasing", updatedAt: Date.now() })
+        if (lease.owned && lease.instanceId && settings) {
+          yield* Effect.gen(function* () {
+            const response = yield* requestJson(
+              settings,
+              "POST",
+              `/api/v1/instances/${encodeURIComponent(lease.instanceId!)}/disable`,
+              {},
+            )
+            if (response.status >= 200 && response.status < 300) {
+              const job = record(record(response.body)?.job)
+              const jobUrl = text(job?.url) ?? text(record(response.body)?.job_url)
+              if (jobUrl) yield* waitJob(settings, jobUrl, RELEASE_TIMEOUT_MS).pipe(Effect.ignore)
+            }
+          }).pipe(Effect.ignore)
+        }
+        leases.delete(lease.id)
+        void persist()
+      })
+
+    const activeLeaseFor = (accessId: string) => {
+      for (const lease of leases.values()) {
+        if (lease.accessId === accessId && (lease.status === "active" || lease.status === "starting")) return lease
+      }
+      return undefined
+    }
+
+    const leaseIdFor = () => `pxl_${crypto.randomUUID().slice(0, 8)}`
+
+    const runEnable = (settings: Settings, leaseID: string, accessId: string, transport: Pxpool.Transport) =>
+      Effect.gen(function* () {
+        const separator = accessId.indexOf(":")
+        const family = separator > 0 ? accessId.slice(0, separator) : ""
+        const selector = separator > 0 ? accessId.slice(separator + 1) : ""
+        const current = () => leases.get(leaseID)
+        const markFailed = (error: string) => {
+          const lease = current()
+          if (lease) updateLease({ ...lease, status: "failed", error, updatedAt: Date.now() })
+        }
+        if (!family || !selector) return markFailed("Invalid PXPool access id")
+        const catalog = yield* fetchCatalog(settings, false).pipe(Effect.orElseSucceed(() => undefined))
+        const entry = catalog?.servers.find((server) => server.id === accessId)
+        if (!entry) return markFailed(`PXPool access "${accessId}" is not in the catalog`)
+        if (!entry.canEnable) return markFailed(`PXPool access "${accessId}" cannot be enabled`)
+        const instances = yield* fetchInstances(settings).pipe(Effect.orElseSucceed(() => [] as RawInstance[]))
+        const existing = instances.find(
+          (instance) => instance.alive && instance.httpPort !== undefined && matchesAccess(accessId, instance),
+        )
+        if (existing && existing.httpPort !== undefined) {
+          const socksPort = existing.socksPort ?? existing.httpPort
+          const lease = current()
+          if (lease)
+            updateLease({
+              ...lease,
+              instanceId: existing.id,
+              owned: false,
+              status: "active",
+              httpPort: existing.httpPort,
+              socksPort,
+              ...leaseUrls(settings, existing.httpPort, socksPort, transport),
+              ...(existing.exitIp === undefined ? {} : { exitIp: existing.exitIp }),
+              exitIps: existing.exitIps.length > 0 ? existing.exitIps : existing.exitIp ? [existing.exitIp] : [],
+              updatedAt: Date.now(),
+            })
+          return
+        }
+        const mixed = entry.constraints?.mixedPort === true
+        const used = usedPorts(instances)
+        let lastError = "No free PXPool port in the configured range"
+        for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
+          const ports = nextPorts(settings, used, mixed, attempt)
+          if (!ports) break
+          used.add(ports.httpPort)
+          used.add(ports.socksPort)
+          const body = mixed ? { port: ports.httpPort } : { port: ports.httpPort, socks_port: ports.socksPort }
+          const pathname = `/api/v1/servers/${encodeURIComponent(family)}/${encodeURIComponent(selector)}/enable`
+          const response = yield* requestJson(settings, "POST", pathname, body)
+          if (response.status === 400) {
+            lastError = sanitize(text(record(response.body)?.error) ?? "port rejected")
+            continue
+          }
+          yield* checkStatus(response.status, response.body, "enable")
+          const job = record(record(response.body)?.job)
+          const jobUrl = text(job?.url) ?? text(record(response.body)?.job_url)
+          if (!jobUrl) return markFailed("PXPool did not return a job")
+          const started = current()
+          if (started)
+            updateLease({ ...started, httpPort: ports.httpPort, socksPort: ports.socksPort, updatedAt: Date.now() })
+          const finished = yield* waitJob(settings, jobUrl, JOB_TIMEOUT_MS)
+          if (!finished) return markFailed("PXPool enable timed out")
+          const status = text(finished.status)
+          const result = record(finished.result)
+          if (status === "succeeded") {
+            const instance = record(result?.instance)
+            const instanceID = text(instance?.id)
+            const httpPort = number(instance?.http_port) ?? ports.httpPort
+            const socksPort = number(instance?.socks_port) ?? ports.socksPort
+            const exitIp = text(instance?.exit_ip)
+            const exitIps = stringArray(instance?.exit_ips)
+            const lease = current()
+            if (lease)
+              updateLease({
+                ...lease,
+                ...(instanceID === undefined ? {} : { instanceId: instanceID }),
+                owned: instanceID !== undefined,
+                status: "active",
+                httpPort,
+                socksPort,
+                ...leaseUrls(settings, httpPort, socksPort, transport),
+                ...(exitIp === undefined ? {} : { exitIp }),
+                exitIps: exitIps.length > 0 ? exitIps : exitIp ? [exitIp] : [],
+                updatedAt: Date.now(),
+              })
+            return
+          }
+          if (status === "unknown") {
+            const latest = yield* fetchInstances(settings).pipe(Effect.orElseSucceed(() => [] as RawInstance[]))
+            const found = latest.find(
+              (instance) => instance.alive && instance.httpPort !== undefined && matchesAccess(accessId, instance),
+            )
+            if (found && found.httpPort !== undefined) {
+              const socksPort = found.socksPort ?? found.httpPort
+              const lease = current()
+              if (lease)
+                updateLease({
+                  ...lease,
+                  instanceId: found.id,
+                  owned: false,
+                  status: "active",
+                  httpPort: found.httpPort,
+                  socksPort,
+                  ...leaseUrls(settings, found.httpPort, socksPort, transport),
+                  ...(found.exitIp === undefined ? {} : { exitIp: found.exitIp }),
+                  exitIps: found.exitIps,
+                  updatedAt: Date.now(),
+                })
+              return
+            }
+            return markFailed("PXPool operation was interrupted")
+          }
+          const code = text(result?.code)
+          const guidance = text(result?.guidance)
+          markFailed(sanitize(`PXPool enable failed${code ? ` (${code})` : ""}${guidance ? `: ${guidance}` : ""}`))
+          return
+        }
+        markFailed(lastError)
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            const lease = leases.get(leaseID)
+            if (lease) updateLease({ ...lease, status: "failed", error: error.message, updatedAt: Date.now() })
+          }),
+        ),
+        Effect.forkIn(scope, { startImmediately: true }),
+      )
+
+    const selectAccess = (catalog: Pxpool.Catalog, instances: readonly RawInstance[], exclude: ReadonlySet<string>) => {
+      const candidates = catalog.servers.filter(
+        (server) => server.canEnable && server.opencodeVerdict === "OK" && !exclude.has(server.id),
+      )
+      // An access with a live instance enables instantly (the PXPool server reuses it), so prefer one when it
+      // also passes the OpenCode check.
+      const reusable = candidates.find(
+        (server) =>
+          server.instances.some((instance) => instance.alive) ||
+          instances.some((instance) => instance.alive && matchesAccess(server.id, instance)),
+      )
+      if (reusable) return reusable.id
+      return candidates.sort((left, right) => {
+        const score = (server: Pxpool.Server) =>
+          (server.summaryVerdict === "PASS" ? 0 : 1000) +
+          (server.fraudScore ?? 500) +
+          Math.min(server.latencyMs ?? 1000, 500) / 100
+        return score(left) - score(right)
+      })[0]?.id
+    }
+
+    const ensureLease = (input: Pxpool.EnableInput) =>
+      Effect.gen(function* () {
+        yield* ensureLoaded()
+        const settings = yield* loadSettings(fs, global)
+        let accessId = input.accessId
+        if (!accessId && input.mode === "opencode") {
+          const catalog = yield* fetchCatalog(settings, false)
+          const instances = yield* fetchInstances(settings).pipe(Effect.orElseSucceed(() => [] as RawInstance[]))
+          const active = new Set([...leases.values()].map((lease) => lease.accessId))
+          const selected = selectAccess(catalog, instances, active)
+          if (!selected)
+            return yield* Effect.fail(fail("No PXPool access passing the OpenCode check is available", "conflict"))
+          accessId = selected
+        }
+        if (!accessId) return yield* Effect.fail(fail("PXPool access id is required", "invalid"))
+        if (!/^[a-z0-9_-]+:.+$/i.test(accessId))
+          return yield* Effect.fail(fail("PXPool access id must look like family:selector", "invalid"))
+        const existing = activeLeaseFor(accessId)
+        if (existing) {
+          if (input.sessionID && !existing.sessionIDs.includes(input.sessionID)) {
+            return updateLease({
+              ...existing,
+              sessionIDs: [...existing.sessionIDs, input.sessionID],
+              updatedAt: Date.now(),
+            })
+          }
+          return existing
+        }
+        const now = Date.now()
+        const lease: Pxpool.Lease = {
+          id: leaseIdFor(),
+          profileId: Pxpool.profileId(accessId),
+          accessId,
+          owned: true,
+          status: "starting",
+          transport: input.transport ?? settings.transport,
+          exitIps: [],
+          sessionIDs: input.sessionID ? [input.sessionID] : [],
+          createdAt: now,
+          updatedAt: now,
+        }
+        updateLease(lease)
+        yield* runEnable(settings, lease.id, accessId, lease.transport ?? settings.transport)
+        return lease
+      })
+
+    const release = Effect.fn("SessionPxpool.release")(function* (input: Pxpool.ReleaseInput) {
+      yield* ensureLoaded()
+      const settings = yield* loadSettings(fs, global).pipe(Effect.orElseSucceed(() => undefined))
+      const affected: Pxpool.Lease[] = []
+      for (const lease of [...leases.values()]) {
+        if (input.leaseID !== undefined && lease.id !== input.leaseID) continue
+        if (input.profileId !== undefined && lease.profileId !== input.profileId) continue
+        if (input.sessionID !== undefined && !lease.sessionIDs.includes(input.sessionID)) continue
+        affected.push(lease)
+      }
+      const result: Pxpool.Lease[] = []
+      for (const lease of affected) {
+        if (input.sessionID !== undefined && !input.force) {
+          const remaining = lease.sessionIDs.filter((id) => id !== input.sessionID)
+          if (remaining.length > 0) {
+            result.push(updateLease({ ...lease, sessionIDs: remaining, updatedAt: Date.now() }))
+            continue
+          }
+        }
+        yield* releaseLease(lease, settings)
+        result.push({ ...lease, status: "released", updatedAt: Date.now() })
+      }
+      return result
+    })
+
+    const catalog = Effect.fn("SessionPxpool.catalog")(function* (refresh = false) {
+      const settings = yield* loadSettings(fs, global)
+      if (!refresh && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) return catalogCache.value
+      const value = yield* fetchCatalog(settings, refresh)
+      catalogCache = { at: Date.now(), value }
+      return value
+    })
+
+    const listLeases = Effect.fn("SessionPxpool.leases")(function* () {
+      yield* ensureLoaded()
+      yield* reconcileLeases()
+      return [...leases.values()]
+        .filter((lease) => lease.status !== "released")
+        .sort((left, right) => left.createdAt - right.createdAt)
+    })
+
+    const getLease = Effect.fn("SessionPxpool.lease")(function* (leaseID: string) {
+      yield* ensureLoaded()
+      const lease = leases.get(leaseID)
+      if (!lease) return yield* Effect.fail(fail(`PXPool lease "${leaseID}" was not found`, "not_found"))
+      if (lease.status === "active" && lease.instanceId) yield* reconcileLeases()
+      return leases.get(leaseID) ?? lease
+    })
+
+    const resolve = Effect.fn("SessionPxpool.resolve")(function* (profileId: string) {
+      yield* ensureLoaded()
+      const accessId = Pxpool.accessIdFromProfile(profileId)
+      for (const lease of leases.values()) {
+        if (lease.profileId !== profileId) continue
+        if (lease.status === "starting") return yield* Effect.fail(fail(`PXPool proxy "${accessId}" is still starting`))
+        if (lease.status !== "active") continue
+        const url = lease.transport === "socks5" ? (lease.socksUrl ?? lease.httpUrl) : (lease.httpUrl ?? lease.socksUrl)
+        if (!url) continue
+        return { id: profileId, url, display: url, canonical: `${url}#${lease.id}` }
+      }
+      return yield* Effect.fail(fail(`PXPool proxy "${accessId}" is not enabled; run /proxy to enable it`, "invalid"))
+    })
+
+    if (bus) {
+      yield* Effect.forkScoped(
+        bus
+          .subscribe(SessionEvent.Deleted)
+          .pipe(
+            Stream.runForEach((event) =>
+              release({ sessionID: event.data.sessionID }).pipe(
+                Effect.catch((error) => Effect.logWarning("failed to release PXPool lease", { error })),
+              ),
+            ),
+          ),
+      )
+    }
+
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        yield* ensureLoaded()
+        const settings = yield* loadSettings(fs, global).pipe(Effect.orElseSucceed(() => undefined))
+        if (!settings?.releaseOnExit) return
+        for (const lease of [...leases.values()]) {
+          if (lease.status === "active" && lease.owned) {
+            yield* releaseLease(lease, settings).pipe(Effect.ignore)
+          }
+        }
+      }).pipe(Effect.ignore),
+    )
+
+    return Service.of({ catalog, leases: listLeases, lease: getLease, enable: ensureLease, release, resolve })
+  }),
+)
+
+export const node = makeGlobalNode({
+  service: Service,
+  layer,
+  deps: [FSUtil.node, Global.node, httpClient, Bus.node],
+})

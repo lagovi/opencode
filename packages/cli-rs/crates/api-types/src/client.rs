@@ -2574,6 +2574,73 @@ pub fn experimental_proxy_list(input: &ExperimentalProxyListInput) -> Call<Exper
     call
 }
 
+/// `GET /api/experimental/pxpool/catalog` (`catalog`)
+pub fn experimental_pxpool_catalog(input: &ExperimentalPxpoolCatalogInput) -> Call<ExperimentalPxpoolCatalogOutput> {
+    let mut call =
+        Call::new("GET", "/api/experimental/pxpool/catalog".to_owned(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    if let Some(value) = &input.refresh {
+        call.query("refresh", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/pxpool/leases` (`leases`)
+pub fn experimental_pxpool_leases(input: &ExperimentalPxpoolLeasesInput) -> Call<ExperimentalPxpoolLeasesOutput> {
+    let mut call =
+        Call::new("GET", "/api/experimental/pxpool/leases".to_owned(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/pxpool/leases/:leaseID` (`lease`)
+pub fn experimental_pxpool_lease(input: &ExperimentalPxpoolLeaseInput) -> Call<ExperimentalPxpoolLeaseOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    call.path = format!("/api/experimental/pxpool/leases/{}", call.param(&input.lease_id));
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `POST /api/experimental/pxpool/leases` (`enable`)
+pub fn experimental_pxpool_enable(input: &ExperimentalPxpoolEnableInput) -> Call<ExperimentalPxpoolEnableOutput> {
+    let mut call =
+        Call::new("POST", "/api/experimental/pxpool/leases".to_owned(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    if let Some(value) = &input.mode {
+        call.field("mode", value);
+    }
+    if let Some(value) = &input.access_id {
+        call.field("accessId", value);
+    }
+    if let Some(value) = &input.session_id {
+        call.field("sessionID", value);
+    }
+    if let Some(value) = &input.transport {
+        call.field("transport", value);
+    }
+    call
+}
+
+/// `POST /api/experimental/pxpool/leases/:leaseID/release` (`release`)
+pub fn experimental_pxpool_release(input: &ExperimentalPxpoolReleaseInput) -> Call<ExperimentalPxpoolReleaseOutput> {
+    let mut call = Call::new("POST", String::new(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    call.path = format!("/api/experimental/pxpool/leases/{}/release", call.param(&input.lease_id));
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/usage/limits` (`limits`)
 pub fn experimental_usage_limits(input: &ExperimentalUsageLimitsInput) -> Call<ExperimentalUsageLimitsOutput> {
     let mut call =
@@ -3924,6 +3991,41 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.proxy.list" => Some((|| {
             Ok(experimental_proxy_list(&ExperimentalProxyListInput { location: field(input, "location")? }).cast())
+        })()),
+        "experimental.pxpool.catalog" => Some((|| {
+            Ok(experimental_pxpool_catalog(&ExperimentalPxpoolCatalogInput {
+                location: field(input, "location")?,
+                refresh: field(input, "refresh")?,
+            })
+            .cast())
+        })()),
+        "experimental.pxpool.leases" => Some((|| {
+            Ok(experimental_pxpool_leases(&ExperimentalPxpoolLeasesInput { location: field(input, "location")? })
+                .cast())
+        })()),
+        "experimental.pxpool.lease" => Some((|| {
+            Ok(experimental_pxpool_lease(&ExperimentalPxpoolLeaseInput {
+                lease_id: field(input, "leaseID")?,
+                location: field(input, "location")?,
+            })
+            .cast())
+        })()),
+        "experimental.pxpool.enable" => Some((|| {
+            Ok(experimental_pxpool_enable(&ExperimentalPxpoolEnableInput {
+                location: field(input, "location")?,
+                mode: field(input, "mode")?,
+                access_id: field(input, "accessId")?,
+                session_id: field(input, "sessionID")?,
+                transport: field(input, "transport")?,
+            })
+            .cast())
+        })()),
+        "experimental.pxpool.release" => Some((|| {
+            Ok(experimental_pxpool_release(&ExperimentalPxpoolReleaseInput {
+                lease_id: field(input, "leaseID")?,
+                location: field(input, "location")?,
+            })
+            .cast())
         })()),
         "experimental.usage.limits" => Some((|| {
             Ok(experimental_usage_limits(&ExperimentalUsageLimitsInput { location: field(input, "location")? }).cast())

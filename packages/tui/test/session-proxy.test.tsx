@@ -287,3 +287,82 @@ test("/proxy rejects an unknown profile without updating metadata", async () => 
   await setup.waitForFrame((frame) => frame.includes('Proxy profile "missing" is not configured'))
   expect(patched).toBe(false)
 })
+
+test("/proxy offers a new PXPool proxy that passes the OpenCode check and applies its profile", async () => {
+  const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
+  const patches: Array<Record<string, unknown>> = []
+  const enables: Array<Record<string, unknown>> = []
+  let leasePolls = 0
+  const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+  const lease = (status: "starting" | "active") => ({
+    id: "pxl_test",
+    profileId: "pxpool:psiphon:1.2.3.4",
+    accessId: "psiphon:1.2.3.4",
+    ...(status === "active" ? { instanceId: "s-pxpool-1" } : {}),
+    owned: true,
+    status,
+    transport: "http",
+    ...(status === "active"
+      ? {
+          httpUrl: "http://192.168.1.55:19100",
+          socksUrl: "socks5://192.168.1.55:19101",
+          httpPort: 19100,
+          socksPort: 19101,
+          exitIp: "5.6.7.8",
+        }
+      : {}),
+    exitIps: status === "active" ? ["5.6.7.8"] : [],
+    sessionIDs: [session.id],
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  await using setup = await createAppFixture({
+    width: 110,
+    height: 34,
+    args: { sessionID: session.id },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/session") return json({ data: [{ ...session, metadata }], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) {
+        if (request.method === "PATCH") {
+          const body = (await request.json()) as Record<string, unknown>
+          patches.push(body)
+          Object.assign(metadata, (body.metadata as Record<string, unknown>) ?? {})
+          return new Response(null, { status: 204 })
+        }
+        return json({ data: { ...session, metadata } })
+      }
+      if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
+      if (url.pathname === "/api/experimental/proxy") return json({ location, data: profiles })
+      if (url.pathname === "/api/experimental/pxpool/leases" && request.method === "GET")
+        return json({ location, data: [] })
+      if (url.pathname === "/api/experimental/pxpool/leases" && request.method === "POST") {
+        enables.push((await request.json()) as Record<string, unknown>)
+        return json({ location, data: lease("starting") })
+      }
+      if (url.pathname === "/api/experimental/pxpool/leases/pxl_test") {
+        leasePolls += 1
+        return json({ location, data: lease(leasePolls > 1 ? "active" : "starting") })
+      }
+      return undefined
+    },
+  })
+
+  await setup.waitForFrame((frame) => frame.includes("Proxy select"))
+  await setup.mockInput.typeText("/proxy")
+  setup.mockInput.pressEscape()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(
+    (frame) => frame.includes("Select proxy") && frame.includes("Default") && frame.includes("psiphon-http"),
+  )
+  // Navigate to "New proxy (OpenCode check OK)" in the PXPool section and select it.
+  setup.mockInput.pressArrow("down")
+  setup.mockInput.pressArrow("down")
+  setup.mockInput.pressArrow("down")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Proxy set to pxpool:psiphon:1.2.3.4"), { maxPasses: 200 })
+  expect(enables).toEqual([{ mode: "opencode", sessionID: session.id, transport: "http" }])
+  expect(patches).toEqual([
+    { metadata: { "fork.owner": "user", "opencode-fork.proxyProfile": "pxpool:psiphon:1.2.3.4" } },
+  ])
+})

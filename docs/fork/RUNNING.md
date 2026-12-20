@@ -62,6 +62,37 @@ Create `~/.config/opencode/opencode-fork.json` (or `$XDG_CONFIG_HOME/opencode/op
 }
 ```
 
+### PXPool accesses
+
+PXPool accesses are selected from the same `/proxy` dialog. Configuration lives in the same file under `pxpool`:
+
+```json
+{
+  "pxpool": {
+    "baseUrl": "http://192.168.1.55:8765",
+    "tokenFile": "~/.config/pxpool/web-token",
+    "portRange": [19100, 19199],
+    "transport": "http",
+    "releaseOnExit": true
+  }
+}
+```
+
+Token resolution order is `PXPOOL_WEB_TOKEN`, then the token file (default `~/.config/pxpool/web-token`, mode `0600`), then inline `pxpool.token`. To provision the token locally from the PXPool server:
+
+```sh
+mkdir -p ~/.config/pxpool
+ssh server 'cat ~/.config/pxpool/web-token' > ~/.config/pxpool/web-token
+chmod 600 ~/.config/pxpool/web-token
+```
+
+In `/proxy`:
+
+- `New proxy (OpenCode check OK)` enables the best PXPool access whose `checks.opencode.verdict` is `OK` (preferring one with a live instance), polls until the lease is active, and stores `pxpool:<family>:<selector>` in the session metadata or pending pre-session selection.
+- `Browse PXPool catalog…` lists every access with `capabilities.can_enable` and shows its channel, country, exit IP, summary/OpenCode verdicts, fraud score, latency, and stale warnings. Selecting an access enables it the same way.
+- `/proxy pxpool:<access>` selects a PXPool profile only when an active lease already exists for it.
+- A PXPool profile resolves to the lease's local HTTP or SOCKS5 URL; when no lease is active, model requests fail closed with a message to enable it through `/proxy`.
+
 On the home screen (fresh launch or after `/new`), before any message is sent:
 
 - `/proxy` opens the same selector; `/proxy <profile>` and `/proxy default` set or clear the pending selection. The toast says "for the next session". The first message creates the session with that profile in its metadata.
@@ -134,20 +165,20 @@ The build script accepts an exact target through `OPENCODE_TARGET`, for example:
 OPENCODE_TARGET=linux-arm64 bun run --cwd packages/cli script/build.ts --skip-web-ui
 ```
 
-| Target value | Output executable |
-| --- | --- |
-| `linux-x64` | `packages/cli/dist/cli-linux-x64/bin/opencode` |
-| `linux-x64-baseline` | `packages/cli/dist/cli-linux-x64-baseline/bin/opencode` |
-| `linux-arm64` | `packages/cli/dist/cli-linux-arm64/bin/opencode` |
-| `linux-x64-musl` | `packages/cli/dist/cli-linux-x64-musl/bin/opencode` |
-| `linux-x64-baseline-musl` | `packages/cli/dist/cli-linux-x64-baseline-musl/bin/opencode` |
-| `linux-arm64-musl` | `packages/cli/dist/cli-linux-arm64-musl/bin/opencode` |
-| `darwin-x64` | `packages/cli/dist/cli-darwin-x64/bin/opencode` |
-| `darwin-x64-baseline` | `packages/cli/dist/cli-darwin-x64-baseline/bin/opencode` |
-| `darwin-arm64` | `packages/cli/dist/cli-darwin-arm64/bin/opencode` |
-| `windows-x64` | `packages/cli/dist/cli-windows-x64/bin/opencode.exe` |
-| `windows-x64-baseline` | `packages/cli/dist/cli-windows-x64-baseline/bin/opencode.exe` |
-| `windows-arm64` | `packages/cli/dist/cli-windows-arm64/bin/opencode.exe` |
+| Target value              | Output executable                                             |
+| ------------------------- | ------------------------------------------------------------- |
+| `linux-x64`               | `packages/cli/dist/cli-linux-x64/bin/opencode`                |
+| `linux-x64-baseline`      | `packages/cli/dist/cli-linux-x64-baseline/bin/opencode`       |
+| `linux-arm64`             | `packages/cli/dist/cli-linux-arm64/bin/opencode`              |
+| `linux-x64-musl`          | `packages/cli/dist/cli-linux-x64-musl/bin/opencode`           |
+| `linux-x64-baseline-musl` | `packages/cli/dist/cli-linux-x64-baseline-musl/bin/opencode`  |
+| `linux-arm64-musl`        | `packages/cli/dist/cli-linux-arm64-musl/bin/opencode`         |
+| `darwin-x64`              | `packages/cli/dist/cli-darwin-x64/bin/opencode`               |
+| `darwin-x64-baseline`     | `packages/cli/dist/cli-darwin-x64-baseline/bin/opencode`      |
+| `darwin-arm64`            | `packages/cli/dist/cli-darwin-arm64/bin/opencode`             |
+| `windows-x64`             | `packages/cli/dist/cli-windows-x64/bin/opencode.exe`          |
+| `windows-x64-baseline`    | `packages/cli/dist/cli-windows-x64-baseline/bin/opencode.exe` |
+| `windows-arm64`           | `packages/cli/dist/cli-windows-arm64/bin/opencode.exe`        |
 
 These entries are supported build-script targets, not a claim that every artifact has passed platform testing. Build and test on the destination OS/architecture before relying on an unverified target.
 
