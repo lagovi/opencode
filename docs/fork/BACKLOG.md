@@ -4,15 +4,15 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Now
 
-- Rebuild and reinstall the local binary with the PXPool integration (`./install-fork`) and walk through `/proxy` → `New proxy (OpenCode check OK)` in the installed TUI; verify the service restarts with the new endpoints and the token file.
+- Rebuild and reinstall the local binary (`./install-fork`) with the proxy probe and PXPool selection fix (D-018) and walk through `/proxy`: press `t` on a profile, then `New proxy (OpenCode check OK)`, in the installed TUI.
 - Verify live proxy transport through a local HTTP/HTTPS/SOCKS5 fixture under Bun and Node, including CONNECT/TLS and streaming.
-- Exercise all four supplied Psiphon and Proton profiles and record measured reachability, egress, and DNS behavior.
+- Exercise all four supplied Psiphon and Proton profiles and record measured reachability, egress, and DNS behavior. (Live probe through the OpenCode free-model endpoint already returns `ok: true` for all four; egress/DNS measurements are still pending.)
 - Verify primary, retry, compaction, title, generate, and provider-origin media requests through a proxy, and concurrent isolation between sessions with different proxies and a direct session.
 
 ## Next
 
 - PXPool Phase 2: policy selectors with scoring/pinning, catalog refresh and check actions, explicit release/refcount tuning, Proton conflict confirmation, capacity pre-check, and CLI `--proxy pxpool:<access>`.
-- PXPool follow-ups from live testing: surface PXPool `operation_failed` guidance with an actionable hint (the first Psiphon enable attempt timed out inside PXPool after 90 s), add a "release PXPool access" action, and consider retrying with a different OpenCode-checked access when the selected one fails.
+- PXPool follow-ups from live testing: surface PXPool `operation_failed` guidance with an actionable hint, add a "release PXPool access" action, and expose which access the fallback selected.
 - Add the common CLI `--proxy <profile>` selection using existing session metadata APIs.
 - Add compatibility adapters for concrete provider custom-fetch implementations.
 - Extend request-local proxy handling to Effect-based `webfetch` and Code Mode `fetch` with explicit coverage tests.
@@ -28,6 +28,7 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Completed
 
+- Added a live proxy probe (`SessionProxy.test`, `POST /api/experimental/proxy/test`, `t` in `/proxy`), persisted proxy/PXPool menu failures in the log, and fixed PXPool access selection (reuse active leases, fall back across up to 3 OpenCode-checked accesses on failed enable). Verified by Core/Server/TUI tests, package typechecks, and live probes through all four profiles; installed binary not yet rebuilt. See D-018.
 - Implemented PXPool integration Phase 1 and the `/proxy` OpenCode-checked menu item (D-017): `SessionPxpool` Core service (config/token, catalog cache, lease jobs, port allocation, ownership, persistent state, reconciliation, release), `pxpool:` profile resolution in `SessionProxy`, experimental catalog/lease endpoints, regenerated TS/Rust clients, TUI `New proxy (OpenCode check OK)` and `Browse PXPool catalog…` flows, and tests in Core/Server/TUI. Verified live with the user-provided token in `~/.config/pxpool/web-token` (0600): the OpenCode-checked flow reused live `proton:ca-free-21` (`owned: false`), resolved `http://192.168.1.55:18202`, and returned egress `134.82.71.170`; a Psiphon enable failed inside PXPool after 90 s and was surfaced sanitized. Installed binary not yet rebuilt.
 - Designed PXPool LAN API integration (`docs/fork/PXPOOL_INTEGRATION.md`, D-016): verified API reachability/auth/catalog/instances, live HTTP/SOCKS5 egress through an existing PXPool instance from curl and the fork's Undici transport, and the PXPool server job/ownership/port/constraint behavior; specified the `pxpool:` profile namespace, Core lease service, experimental endpoints, TUI flow, phases, and test plan.
 - Added pre-session proxy selection: `/proxy` on the home screen (fresh launch or after `/new`) chooses a profile for the next created session through `PendingProxyProvider`; the first composer submit passes it in session-create metadata. TUI and client typechecks passed; `session-proxy.test.tsx` has 6 passing tests. `./install-fork` rebuilt `opencodefork` (`2.5.1-fork.202612190940`) and restarted the service. See D-015 and `RUNNING.md`.

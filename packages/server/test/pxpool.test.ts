@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Effect } from "effect"
+import { Global } from "@opencode/util/global"
 import { tmpdirScoped } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { ServerFetch } from "../src/fetch"
@@ -21,45 +22,48 @@ it.live("exposes PXPool catalog and leases through the experimental API and neve
       }),
     )
     const requests: string[] = []
-    const handler = yield* ServerFetch.make({
-      app: { version: "test" },
-      database: { path: ":memory:" },
-      config: { project: false, directory: config },
-      fs: { filewatcher: false },
-      models: { fetch: false },
-      fetch: async (input) => {
-        const url = new URL(input instanceof Request ? input.url : input.toString())
-        requests.push(`${url.pathname}${url.search}`)
-        if (url.pathname === "/api/v1/servers")
-          return Response.json({
-            api_version: 1,
-            generated_at: "2026-12-20T00:00:00+00:00",
-            warnings: {},
-            stale: {},
-            servers: [
-              {
-                id: "psiphon:1.2.3.4",
-                family: "psiphon",
-                channel: "WARP → Psiphon",
-                server: "1.2.3.4",
-                country_code: "DE",
-                country_name: "Germany",
-                exit: { ip: "5.6.7.8", ips: ["5.6.7.8"] },
-                checks: {
-                  summary: { verdict: "PASS", ts: "2026-12-20T00:00:00+00:00" },
-                  opencode: { verdict: "OK", ts: "2026-12-20T00:00:00+00:00" },
-                  fraud_score: 10,
-                  latency_ms: 100,
+    const handler = yield* ServerFetch.make(
+      {
+        app: { version: "test" },
+        database: { path: ":memory:" },
+        config: { project: false, directory: config },
+        fs: { filewatcher: false },
+        models: { fetch: false },
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input.toString())
+          requests.push(`${url.pathname}${url.search}`)
+          if (url.pathname === "/api/v1/servers")
+            return Response.json({
+              api_version: 1,
+              generated_at: "2026-12-20T00:00:00+00:00",
+              warnings: {},
+              stale: {},
+              servers: [
+                {
+                  id: "psiphon:1.2.3.4",
+                  family: "psiphon",
+                  channel: "WARP → Psiphon",
+                  server: "1.2.3.4",
+                  country_code: "DE",
+                  country_name: "Germany",
+                  exit: { ip: "5.6.7.8", ips: ["5.6.7.8"] },
+                  checks: {
+                    summary: { verdict: "PASS", ts: "2026-12-20T00:00:00+00:00" },
+                    opencode: { verdict: "OK", ts: "2026-12-20T00:00:00+00:00" },
+                    fraud_score: 10,
+                    latency_ms: 100,
+                  },
+                  status: { state: "unknown", instances: [], standard_access_id: null },
+                  capabilities: { can_enable: true, can_check: true, constraints: {} },
                 },
-                status: { state: "unknown", instances: [], standard_access_id: null },
-                capabilities: { can_enable: true, can_check: true, constraints: {} },
-              },
-            ],
-          })
-        if (url.pathname === "/api/v1/instances") return Response.json({ api_version: 1, instances: [] })
-        return Response.json({ error: "not found" }, { status: 404 })
+              ],
+            })
+          if (url.pathname === "/api/v1/instances") return Response.json({ api_version: 1, instances: [] })
+          return Response.json({ error: "not found" }, { status: 404 })
+        },
       },
-    })
+      { overrides: [Global.node.replace(Global.layerWith({ config, state: path.join(tmp.path, "state") }))] },
+    )
     const response = yield* Effect.promise(() =>
       handler(new Request("http://opencode.local/api/experimental/pxpool/catalog")),
     )
@@ -101,13 +105,16 @@ it.live("reports missing PXPool configuration as an invalid request", () =>
         pxpool: { baseUrl: "http://pxpool.invalid", tokenFile: path.join(tmp.path, "missing-token") },
       }),
     )
-    const handler = yield* ServerFetch.make({
-      app: { version: "test" },
-      database: { path: ":memory:" },
-      config: { project: false, directory: config },
-      fs: { filewatcher: false },
-      models: { fetch: false },
-    })
+    const handler = yield* ServerFetch.make(
+      {
+        app: { version: "test" },
+        database: { path: ":memory:" },
+        config: { project: false, directory: config },
+        fs: { filewatcher: false },
+        models: { fetch: false },
+      },
+      { overrides: [Global.node.replace(Global.layerWith({ config, state: path.join(tmp.path, "state") }))] },
+    )
     const response = yield* Effect.promise(() =>
       handler(new Request("http://opencode.local/api/experimental/pxpool/catalog")),
     )

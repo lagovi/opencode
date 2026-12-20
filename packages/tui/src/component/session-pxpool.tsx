@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, Show } from "
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
+import { useLog } from "../context/log"
 import { useTheme } from "../context/theme"
 import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
@@ -68,6 +69,7 @@ export function DialogPxpoolLease(props: {
   const data = useData()
   const location = useLocation()
   const toast = useToast()
+  const log = useLog({ component: "pxpool" })
   const [lease, setLease] = createSignal<PxpoolLease>()
   const [error, setError] = createSignal<string>()
   const [phase, setPhase] = createSignal<"enabling" | "waiting" | "failed">("enabling")
@@ -126,6 +128,7 @@ export function DialogPxpoolLease(props: {
       const message = errorMessage(cause)
       setError(message)
       setPhase("failed")
+      log.warn("PXPool enable failed", { accessId: props.accessId, error: message })
       toast.show({ message: `Failed to enable PXPool proxy: ${message}`, variant: "error" })
     }
   }

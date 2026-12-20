@@ -210,6 +210,7 @@
 "websearch.providers":{"location":{"directory":"s3"}},
 "websearch.query":{"location":{"directory":"s3"},"query":"s0","providerID":"s0"},
 "experimental.proxy.list":{"location":{"directory":"s3"}},
+"experimental.proxy.test":{"location":{"directory":"s3"},"profile":"s0"},
 "experimental.pxpool.catalog":{"location":{"directory":"s3"},"refresh":"0"},
 "experimental.pxpool.leases":{"location":{"directory":"s3"}},
 "experimental.pxpool.lease":{"leaseID":"s0","location":{"directory":"s3"}},

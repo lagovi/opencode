@@ -402,6 +402,8 @@ import type {
   WebsearchQueryOutput,
   ExperimentalProxyListInput,
   ExperimentalProxyListOutput,
+  ExperimentalProxyTestInput,
+  ExperimentalProxyTestOutput,
   ExperimentalPxpoolCatalogInput,
   ExperimentalPxpoolCatalogOutput,
   ExperimentalPxpoolLeasesInput,
@@ -2559,7 +2561,17 @@ const EndpointExperimentalProxyList = (raw: RawClient["server.proxy"]) => (input
     raw["proxy.list"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
   )
 
-const adaptGroupExperimentalProxy = (raw: RawClient["server.proxy"]) => ({ list: EndpointExperimentalProxyList(raw) })
+const EndpointExperimentalProxyTest = (raw: RawClient["server.proxy"]) => (input?: ExperimentalProxyTestInput) =>
+  preserveEffect<ExperimentalProxyTestOutput>()(
+    raw["proxy.test"]({ query: { location: input?.["location"] }, payload: { profile: input?.["profile"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const adaptGroupExperimentalProxy = (raw: RawClient["server.proxy"]) => ({
+  list: EndpointExperimentalProxyList(raw),
+  test: EndpointExperimentalProxyTest(raw),
+})
 
 const EndpointExperimentalPxpoolCatalog =
   (raw: RawClient["server.pxpool"]) => (input?: ExperimentalPxpoolCatalogInput) =>

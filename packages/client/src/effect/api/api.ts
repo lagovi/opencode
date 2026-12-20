@@ -3381,8 +3381,28 @@ export type ExperimentalProxyListOperation<E = never> = (
   input?: ExperimentalProxyListInput,
 ) => Effect.Effect<ExperimentalProxyListOutput, E>
 
+export type ExperimentalProxyTestInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly profile?: string | undefined
+}
+export type ExperimentalProxyTestOutput = {
+  readonly location: Location.PublicRef
+  readonly data: {
+    readonly profile?: string | undefined
+    readonly ok: boolean
+    readonly status?: number | undefined
+    readonly latencyMs: number
+    readonly detail?: string | undefined
+    readonly error?: string | undefined
+  }
+}
+export type ExperimentalProxyTestOperation<E = never> = (
+  input?: ExperimentalProxyTestInput,
+) => Effect.Effect<ExperimentalProxyTestOutput, E>
+
 export interface ExperimentalProxyApi<E = never> {
   readonly list: ExperimentalProxyListOperation<E>
+  readonly test: ExperimentalProxyTestOperation<E>
 }
 
 export type ExperimentalPxpoolCatalogInput = {

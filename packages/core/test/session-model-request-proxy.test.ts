@@ -63,6 +63,7 @@ const proxy: SessionProxy.Interface = {
       ? Effect.succeed(profile)
       : Effect.fail(new SessionProxy.ProxyError({ message: `Proxy profile "${id}" is not configured` })),
   agent: () => Effect.fail(new SessionProxy.ProxyError({ message: "unused" })),
+  test: () => Effect.fail(new SessionProxy.ProxyError({ message: "unused" })),
 }
 
 const requestLayer = SessionModelRequest.layer.pipe(

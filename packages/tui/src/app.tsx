@@ -9,7 +9,7 @@ import { OpenCode, type SessionInfo } from "@opencode/client"
 import { Global } from "@opencode/util/global"
 import { noTimeoutFetch } from "@opencode/util/no-timeout-fetch"
 import { ClipboardProvider, useClipboard } from "./context/clipboard"
-import { LogProvider, type LogSink } from "./context/log"
+import { LogProvider, useLog, type LogSink } from "./context/log"
 import { ExitProvider, useExit } from "./context/exit"
 import { EpilogueProvider } from "./context/epilogue"
 import { epilogue, type SessionEpilogue } from "./util/presentation"
@@ -515,6 +515,7 @@ function App() {
   const event = useEvent()
   const client = useClient()
   const toast = useToast()
+  const log = useLog({ component: "app" })
   const updater = useUpdateNotification()
   const theme = useTheme()
   const { mode, supports, setMode, locked, lock, unlock, afterPaint } = useThemes()
@@ -1224,6 +1225,7 @@ function App() {
             client: client.api,
             data,
             toast,
+            log,
           })
         },
         category: "Session",

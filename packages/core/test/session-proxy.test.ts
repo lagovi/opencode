@@ -106,3 +106,33 @@ it.effect("creates a cached proxy agent for http and socks5 profiles", () =>
     yield* Effect.promise(() => Promise.all([first.close(), other.close()]))
   }),
 )
+
+it.live("probes the direct connection against a reachable endpoint", () =>
+  Effect.gen(function* () {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => Response.json({ data: [] }),
+    })
+    try {
+      const directory = yield* Effect.promise(() => writeConfig(JSON.stringify({ proxies: {} })))
+      const proxy = yield* SessionProxy.Service.pipe(Effect.provide(proxyLayer(directory)))
+      const response = yield* proxy.test(undefined, `http://127.0.0.1:${server.port}/models`)
+      expect(response).toMatchObject({ ok: true, status: 200 })
+      expect(response.latencyMs).toBeGreaterThanOrEqual(0)
+    } finally {
+      server.stop(true)
+    }
+  }),
+)
+
+it.live("reports an unreachable profile as a failed probe without throwing", () =>
+  Effect.gen(function* () {
+    const directory = yield* Effect.promise(() =>
+      writeConfig(JSON.stringify({ proxies: { "http-proxy": { url: "http://127.0.0.1:1" } } })),
+    )
+    const proxy = yield* SessionProxy.Service.pipe(Effect.provide(proxyLayer(directory)))
+    const response = yield* proxy.test("http-proxy", "http://127.0.0.1:1/models")
+    expect(response).toMatchObject({ profile: "http-proxy", ok: false })
+    expect(response.error).toBeDefined()
+  }),
+)

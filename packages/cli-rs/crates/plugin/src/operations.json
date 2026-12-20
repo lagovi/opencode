@@ -210,6 +210,7 @@
 "websearch.providers":{"method":"GET","path":"/api/websearch/provider","fields":[["location","query",true,"{ directory: string? }?"]],"body":null,"reply":"json"},
 "websearch.query":{"method":"POST","path":"/api/websearch","fields":[["location","query",true,"{ directory: string? }?"],["query","payload",false,null],["providerID","payload",true,null]],"body":"object","reply":"json"},
 "experimental.proxy.list":{"method":"GET","path":"/api/experimental/proxy","fields":[["location","query",true,"{ directory: string? }?"]],"body":null,"reply":"json"},
+"experimental.proxy.test":{"method":"POST","path":"/api/experimental/proxy/test","fields":[["location","query",true,"{ directory: string? }?"],["profile","payload",true,null]],"body":"object","reply":"json"},
 "experimental.pxpool.catalog":{"method":"GET","path":"/api/experimental/pxpool/catalog","fields":[["location","query",true,"{ directory: string? }?"],["refresh","query",true,"(\"0\" | \"1\")?"]],"body":null,"reply":"json"},
 "experimental.pxpool.leases":{"method":"GET","path":"/api/experimental/pxpool/leases","fields":[["location","query",true,"{ directory: string? }?"]],"body":null,"reply":"json"},
 "experimental.pxpool.lease":{"method":"GET","path":"/api/experimental/pxpool/leases/:leaseID","fields":[["leaseID","params",false,"string"],["location","query",true,"{ directory: string? }?"]],"body":null,"reply":"json"},

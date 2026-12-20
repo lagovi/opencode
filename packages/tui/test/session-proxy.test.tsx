@@ -366,3 +366,51 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
     { metadata: { "fork.owner": "user", "opencode-fork.proxyProfile": "pxpool:psiphon:1.2.3.4" } },
   ])
 })
+
+test("/proxy tests the highlighted profile with t without closing the dialog", async () => {
+  const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
+  const tested: Array<Record<string, unknown>> = []
+  let outcome = { ok: true, status: 200, latencyMs: 120 }
+  const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+  await using setup = await createAppFixture({
+    width: 110,
+    height: 34,
+    args: { sessionID: session.id },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/session") return json({ data: [{ ...session, metadata }], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) return json({ data: { ...session, metadata } })
+      if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
+      if (url.pathname === "/api/experimental/proxy") return json({ location, data: profiles })
+      if (url.pathname === "/api/experimental/proxy/test" && request.method === "POST") {
+        const body = (await request.json()) as Record<string, unknown>
+        tested.push(body)
+        return json({ location, data: { profile: body.profile, ...outcome } })
+      }
+      return undefined
+    },
+  })
+
+  await setup.waitForFrame((frame) => frame.includes("Proxy select"))
+  await setup.mockInput.typeText("/proxy")
+  setup.mockInput.pressEscape()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(
+    (frame) => frame.includes("Select proxy") && frame.includes("Default") && frame.includes("psiphon-http"),
+  )
+  // Move to the first configured profile, then probe it with t.
+  setup.mockInput.pressArrow("down")
+  setup.mockInput.pressKey("t")
+  await setup.waitForFrame((frame) => frame.includes("Proxy test OK (psiphon-http"), { maxPasses: 200 })
+  expect(tested[0]).toEqual({ profile: "psiphon-http" })
+  // The dialog stays open after the probe.
+  expect(setup.captureCharFrame()).toContain("Select proxy")
+
+  outcome = { ok: false, latencyMs: 5, error: "HTTP 502" }
+  setup.mockInput.pressKey("t")
+  await setup.waitForFrame((frame) => frame.includes("Proxy test failed (psiphon-http): HTTP 502"), {
+    maxPasses: 200,
+  })
+  expect(tested[1]).toEqual({ profile: "psiphon-http" })
+  expect(setup.captureCharFrame()).toContain("Select proxy")
+})

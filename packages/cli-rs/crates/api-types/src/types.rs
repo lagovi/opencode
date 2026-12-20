@@ -13924,6 +13924,34 @@ pub struct ExperimentalProxyListOutput {
     pub data: Vec<ProxyProfile>,
 }
 
+/// Input of `Client::experimental_proxy_test`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalProxyTestInput {
+    pub location: Option<LocationQueryInput>,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ProxyTestResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    pub ok: bool,
+    #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
+    pub status: Option<f64>,
+    #[serde(rename = "latencyMs", serialize_with = "crate::ser::number")]
+    pub latency_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalProxyTestOutput {
+    pub location: LocationPublicRef,
+    pub data: ProxyTestResult,
+}
+
 literal_enum! {
 ExperimentalPxpoolCatalogInputRefresh {
     V0 => "0",

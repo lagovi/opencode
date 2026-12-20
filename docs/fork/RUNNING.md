@@ -93,6 +93,15 @@ In `/proxy`:
 - `/proxy pxpool:<access>` selects a PXPool profile only when an active lease already exists for it.
 - A PXPool profile resolves to the lease's local HTTP or SOCKS5 URL; when no lease is active, model requests fail closed with a message to enable it through `/proxy`.
 
+### Testing a proxy from the menu
+
+In the `/proxy` selector, highlight a profile and press `t`. The fork sends one minimal request to the OpenCode free-model endpoint through that profile (`POST /api/experimental/proxy/test`) and shows `Proxy test OK (<profile>, <ms> ms)` or `Proxy test failed (<profile>): <reason>`; the dialog stays open. `Default` tests the direct connection. A PXPool entry tests only an active lease; the `New proxy` and `Browse` entries ask you to pick a concrete profile first. The test target is `https://opencode.ai/inference/openai/v1/chat/completions`; a 429 `FreeUsageLimitError` counts as success because it proves the proxy reached and authenticated against OpenCode.
+
+### Logs
+
+- `~/.local/share/opencode/log/opencode.log` contains both server entries (`role=server`, for example `Failed to drain Session ...`) and CLI/TUI entries (`role=cli`). Proxy menu and PXPool menu failures are now logged there through the TUI logger instead of being shown only as a toast.
+- A one-off request error through a local proxy should appear in this file; check the timestamp and the `role` field.
+
 On the home screen (fresh launch or after `/new`), before any message is sent:
 
 - `/proxy` opens the same selector; `/proxy <profile>` and `/proxy default` set or clear the pending selection. The toast says "for the next session". The first message creates the session with that profile in its metadata.

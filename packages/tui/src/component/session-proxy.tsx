@@ -4,6 +4,7 @@ import { createResource, createSignal, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
+import { useLog } from "../context/log"
 import { useTheme } from "../context/theme"
 import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
@@ -53,7 +54,9 @@ export function DialogProxy(props: {
   const data = useData()
   const location = useLocation()
   const toast = useToast()
+  const log = useLog({ component: "proxy" })
   const [saving, setSaving] = createSignal(false)
+  const [testing, setTesting] = createSignal<string>()
   const [profiles] = createResource(
     () =>
       (props.sessionID ? data.session.get(props.sessionID)?.location?.directory : undefined) ??
@@ -128,8 +131,11 @@ export function DialogProxy(props: {
         variant: "success",
       })
     }
-    const fail = (error: unknown) =>
-      toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" })
+    const fail = (error: unknown) => {
+      const message = errorMessage(error)
+      log.warn("failed to change proxy", { profile: profile ?? DEFAULT_PROXY, error: message })
+      toast.show({ message: `Failed to change proxy: ${message}`, variant: "error" })
+    }
     if (!props.sessionID) {
       try {
         props.onSelect?.(profile)
@@ -224,6 +230,38 @@ export function DialogProxy(props: {
       ),
     )
   }
+  const test = (value: string) => {
+    if (testing()) return
+    if (value === PXPOOL_NEW || value === PXPOOL_BROWSE) {
+      toast.show({ message: "Select a proxy profile to test", variant: "warning" })
+      return
+    }
+    const profile = value === DEFAULT_PROXY ? undefined : value
+    const label = profile ?? DEFAULT_PROXY
+    setTesting(value)
+    void client.api.experimental.proxy
+      .test({ location: { directory: directory() }, profile })
+      .then((response) => {
+        const result = response.data
+        if (result.ok) {
+          const detail = result.detail ? ` · ${result.detail}` : ""
+          toast.show({
+            message: `Proxy test OK (${label}, ${result.latencyMs} ms)${detail}`,
+            variant: "success",
+          })
+          return
+        }
+        const reason = result.error ?? `HTTP ${result.status ?? "?"}`
+        log.warn("proxy test failed", { profile: label, status: result.status, error: result.error })
+        toast.show({ message: `Proxy test failed (${label}): ${reason}`, variant: "error" })
+      })
+      .catch((error) => {
+        const message = errorMessage(error)
+        log.warn("proxy test request failed", { profile: label, error: message })
+        toast.show({ message: `Proxy test failed (${label}): ${message}`, variant: "error" })
+      })
+      .finally(() => setTesting(undefined))
+  }
   const hasProfiles = () => (profiles() ?? []).length > 0
 
   return (
@@ -252,6 +290,15 @@ export function DialogProxy(props: {
         current={current()}
         focusCurrent={focusCurrent()}
         options={options()}
+        actions={[
+          {
+            command: "session.proxy.test",
+            title: testing() ? "testing…" : "test",
+            bind: "t",
+            disabled: () => testing() !== undefined,
+            onTrigger: (option) => test(option.value),
+          },
+        ]}
         onSelect={(option) => {
           if (option.value === DEFAULT_PROXY) apply(undefined)
           else if (option.value === PXPOOL_NEW || option.value === PXPOOL_BROWSE) openPxpool(option.value)
@@ -277,6 +324,7 @@ export async function runProxyCommand(
     readonly client: Pick<OpenCodeClient, "session" | "experimental">
     readonly data: Pick<Context, "data">["data"]
     readonly toast: ReturnType<typeof useToast>
+    readonly log?: { warn(message: string, tags?: Readonly<Record<string, unknown>>): void }
   },
 ) {
   const sessionID = context.sessionID
@@ -300,6 +348,10 @@ export async function runProxyCommand(
       variant: "success",
     })
   }
+  const fail = (message: string, error?: string) => {
+    context.log?.warn("proxy command failed", { error: error ?? message })
+    context.toast.show({ message, variant: "error" })
+  }
   if (profile === undefined) {
     if (!sessionID) {
       setPending()
@@ -307,9 +359,7 @@ export async function runProxyCommand(
     }
     await selectProxyProfile(context.client, context.data, sessionID, undefined)
       .then(() => context.toast.show({ message: "Proxy disabled for the next model request", variant: "success" }))
-      .catch((error) =>
-        context.toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" }),
-      )
+      .catch((error) => fail(`Failed to change proxy: ${errorMessage(error)}`, errorMessage(error)))
     return
   }
   try {
@@ -319,16 +369,13 @@ export async function runProxyCommand(
       const leases = await context.client.experimental.pxpool.leases({ location: { directory } })
       const active = leases.data.some((lease) => lease.profileId === profile && lease.status === "active")
       if (!active) {
-        context.toast.show({
-          message: `PXPool proxy "${profile}" is not enabled; use /proxy to enable it`,
-          variant: "error",
-        })
+        fail(`PXPool proxy "${profile}" is not enabled; use /proxy to enable it`)
         return
       }
     } else {
       const response = await context.client.experimental.proxy.list({ location: { directory } })
       if (!response.data.some((item) => item.id === profile)) {
-        context.toast.show({ message: `Proxy profile "${profile}" is not configured`, variant: "error" })
+        fail(`Proxy profile "${profile}" is not configured`)
         return
       }
     }
@@ -342,6 +389,6 @@ export async function runProxyCommand(
       variant: "success",
     })
   } catch (error) {
-    context.toast.show({ message: `Failed to change proxy: ${errorMessage(error)}`, variant: "error" })
+    fail(`Failed to change proxy: ${errorMessage(error)}`, errorMessage(error))
   }
 }

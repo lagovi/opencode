@@ -291,6 +291,7 @@ impl Client {
     endpoint!(" `GET /api/websearch/provider` (`providers`)", websearch_providers, websearch_providers_call, json, WebsearchProvidersOutput, input: WebsearchProvidersInput);
     endpoint!(" `POST /api/websearch` (`query`)", websearch_query, websearch_query_call, json, WebsearchQueryOutput, input: WebsearchQueryInput);
     endpoint!(" `GET /api/experimental/proxy` (`list`)", experimental_proxy_list, experimental_proxy_list_call, json, ExperimentalProxyListOutput, input: ExperimentalProxyListInput);
+    endpoint!(" `POST /api/experimental/proxy/test` (`test`)", experimental_proxy_test, experimental_proxy_test_call, json, ExperimentalProxyTestOutput, input: ExperimentalProxyTestInput);
     endpoint!(" `GET /api/experimental/pxpool/catalog` (`catalog`)", experimental_pxpool_catalog, experimental_pxpool_catalog_call, json, ExperimentalPxpoolCatalogOutput, input: ExperimentalPxpoolCatalogInput);
     endpoint!(" `GET /api/experimental/pxpool/leases` (`leases`)", experimental_pxpool_leases, experimental_pxpool_leases_call, json, ExperimentalPxpoolLeasesOutput, input: ExperimentalPxpoolLeasesInput);
     endpoint!(" `GET /api/experimental/pxpool/leases/:leaseID` (`lease`)", experimental_pxpool_lease, experimental_pxpool_lease_call, json, ExperimentalPxpoolLeaseOutput, input: ExperimentalPxpoolLeaseInput);

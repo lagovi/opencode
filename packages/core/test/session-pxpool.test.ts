@@ -23,7 +23,8 @@ interface MockServer {
   enableStatus?: number
   enableBody?: unknown
   failEnable?: string
-  onEnable?: (body: unknown) => void
+  failAccesses?: string[]
+  onEnable?: (body: unknown, path?: string) => void
 }
 
 const defaultServer = (): MockServer => ({
@@ -114,31 +115,41 @@ const makeMockClient = (state: MockServer) =>
       if (pathname === "/api/v1/servers") return json(state.catalog)
       if (pathname === "/api/v1/instances") return json({ api_version: 1, instances: state.instances })
       if (pathname.endsWith("/enable") && request.method === "POST") {
-        state.onEnable?.(body)
+        state.onEnable?.(body, pathname)
         if (state.enableStatus !== undefined) return json(state.enableBody ?? { error: "nope" }, state.enableStatus)
-        const created = state.failEnable
+        const family = pathname.split("/")[4] ?? ""
+        const selector = decodeURIComponent(pathname.split("/")[5] ?? "")
+        const accessId = `${family}:${selector}`
+        const failCode = state.failAccesses?.includes(accessId) ? "operation_failed" : state.failEnable
+        const created = failCode
           ? undefined
           : {
-              id: "s-test-1",
-              family: "psiphon",
+              id: `s-test-${state.instances.length + 1}`,
+              family: family || "psiphon",
               alive: true,
               status: "active",
               http_port: 19100,
               socks_port: 19101,
               exit_ip: "5.6.7.8",
               exit_ips: ["5.6.7.8"],
-              server: "1.2.3.4",
+              ...(family === "proton" ? { config_id: selector } : { server: selector }),
               owner: "api",
             }
         if (created && !state.instances.some((item) => (item as { id?: string }).id === created.id))
           state.instances.push(created)
-        state.jobs["job-enable"] = state.failEnable
-          ? { status: "failed", result: { code: state.failEnable, guidance: "Try another access" } }
+        state.jobs["job-enable"] = failCode
+          ? {
+              status: "failed",
+              result: {
+                code: failCode,
+                guidance: "review current instances and close preserved non-active state before retry",
+              },
+            }
           : {
               status: "succeeded",
               result: {
                 instance: {
-                  id: "s-test-1",
+                  id: created?.id ?? "s-test-1",
                   http_port: 19100,
                   socks_port: 19101,
                   exit_ip: "5.6.7.8",
@@ -391,5 +402,55 @@ it.live("selects a reusable live access whose OpenCode check passed instead of s
     const active = yield* waitActive(pxpool, lease.id)
     expect(active).toMatchObject({ accessId: "cloudflare:auto", status: "active", owned: false, httpPort: 19012 })
     expect(state.requests.some((request) => request.path.endsWith("/enable"))).toBe(false)
+  }).pipe(Effect.scoped),
+)
+
+it.live("reuses an active lease instead of starting another access", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-reuse-lease-")).path
+    const state = defaultServer()
+    state.instances = [
+      {
+        id: "s-existing",
+        family: "psiphon",
+        alive: true,
+        status: "active",
+        http_port: 18202,
+        socks_port: 18203,
+        exit_ip: "8.8.8.8",
+        exit_ips: ["8.8.8.8"],
+        server: "1.2.3.4",
+        owner: "manual",
+      },
+    ]
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const first = yield* pxpool.enable({ mode: "opencode" })
+    const active = yield* waitActive(pxpool, first.id)
+    expect(active.accessId).toBe("psiphon:1.2.3.4")
+    const second = yield* pxpool.enable({ mode: "opencode" })
+    expect(second.id).toBe(first.id)
+    expect(state.requests.filter((request) => request.path.endsWith("/enable"))).toHaveLength(0)
+  }).pipe(Effect.scoped),
+)
+
+it.live("falls back to the next OpenCode-checked access when the first enable fails", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-fallback-")).path
+    const state = defaultServer()
+    state.failAccesses = ["psiphon:1.2.3.4"]
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const lease = yield* pxpool.enable({ mode: "opencode" })
+    const active = yield* waitActive(pxpool, lease.id)
+    expect(active.accessId).toBe("lantern:auto")
+    expect(active.status).toBe("active")
+    const enables = state.requests.filter((request) => request.path.endsWith("/enable"))
+    expect(enables.map((request) => request.path)).toEqual([
+      "/api/v1/servers/psiphon/1.2.3.4/enable",
+      "/api/v1/servers/lantern/auto/enable",
+    ])
   }).pipe(Effect.scoped),
 )

@@ -3139,6 +3139,15 @@ declare module "opencode:plugin" {
     url: string
   }
 
+  export type ProxyTestResult = {
+    profile?: string
+    ok: boolean
+    status?: number
+    latencyMs: number
+    detail?: string
+    error?: string
+  }
+
   export type Pty = {
     id: PtyID
     title: string
@@ -5462,6 +5471,13 @@ declare module "opencode:plugin" {
         }) => Promise<{
           location: LocationPublicRef
           data: ProxyProfile[]
+        }>
+        test: (input?: {
+          location?: { directory?: string }
+          profile?: string
+        }) => Promise<{
+          location: LocationPublicRef
+          data: ProxyTestResult
         }>
       }
       push: {

@@ -406,6 +406,8 @@ import type {
   WebsearchQueryOutput,
   ExperimentalProxyListInput,
   ExperimentalProxyListOutput,
+  ExperimentalProxyTestInput,
+  ExperimentalProxyTestOutput,
   ExperimentalPxpoolCatalogInput,
   ExperimentalPxpoolCatalogOutput,
   ExperimentalPxpoolLeasesInput,
@@ -2488,6 +2490,19 @@ export function make(options: ClientOptions) {
               method: "GET",
               path: `/api/experimental/proxy`,
               query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        test: (input?: ExperimentalProxyTestInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalProxyTestOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/proxy/test`,
+              query: { location: input?.["location"] },
+              body: { profile: input?.["profile"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 404, 503],
               empty: false,

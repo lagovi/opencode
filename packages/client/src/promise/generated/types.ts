@@ -525,6 +525,15 @@ export type WebSearchResult = { url: string; title?: string; content?: string; t
 
 export type ProxyProfile = { id: string; url: string }
 
+export type ProxyTestResult = {
+  profile?: string
+  ok: boolean
+  status?: number
+  latencyMs: number
+  detail?: string
+  error?: string
+}
+
 export type PxpoolConstraints = {
   mixedPort: boolean
   sharedTunnel: boolean
@@ -6010,6 +6019,13 @@ export type WebsearchQueryOutput = {
 export type ExperimentalProxyListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type ExperimentalProxyListOutput = { location: LocationPublicRef; data: Array<ProxyProfile> }
+
+export type ExperimentalProxyTestInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly profile?: string | undefined
+}
+
+export type ExperimentalProxyTestOutput = { location: LocationPublicRef; data: ProxyTestResult }
 
 export type ExperimentalPxpoolCatalogInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

@@ -2574,6 +2574,20 @@ pub fn experimental_proxy_list(input: &ExperimentalProxyListInput) -> Call<Exper
     call
 }
 
+/// `POST /api/experimental/proxy/test` (`test`)
+pub fn experimental_proxy_test(input: &ExperimentalProxyTestInput) -> Call<ExperimentalProxyTestOutput> {
+    let mut call =
+        Call::new("POST", "/api/experimental/proxy/test".to_owned(), Reply::Json, 200, &[400, 401, 404, 503]);
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    if let Some(value) = &input.profile {
+        call.field("profile", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/pxpool/catalog` (`catalog`)
 pub fn experimental_pxpool_catalog(input: &ExperimentalPxpoolCatalogInput) -> Call<ExperimentalPxpoolCatalogOutput> {
     let mut call =
@@ -3991,6 +4005,13 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.proxy.list" => Some((|| {
             Ok(experimental_proxy_list(&ExperimentalProxyListInput { location: field(input, "location")? }).cast())
+        })()),
+        "experimental.proxy.test" => Some((|| {
+            Ok(experimental_proxy_test(&ExperimentalProxyTestInput {
+                location: field(input, "location")?,
+                profile: field(input, "profile")?,
+            })
+            .cast())
         })()),
         "experimental.pxpool.catalog" => Some((|| {
             Ok(experimental_pxpool_catalog(&ExperimentalPxpoolCatalogInput {
