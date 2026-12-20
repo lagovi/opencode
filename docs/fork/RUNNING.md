@@ -95,7 +95,11 @@ In `/proxy`:
 
 ### Testing a proxy from the menu
 
-In the `/proxy` selector, highlight a profile and press `t`. The fork sends one minimal request to the OpenCode free-model endpoint through that profile (`POST /api/experimental/proxy/test`) and shows `Proxy test OK (<profile>, <ms> ms)` or `Proxy test failed (<profile>): <reason>`; the dialog stays open. `Default` tests the direct connection. A PXPool entry tests only an active lease; the `New proxy` and `Browse` entries ask you to pick a concrete profile first. The test target is `https://opencode.ai/inference/openai/v1/chat/completions`; a 429 `FreeUsageLimitError` counts as success because it proves the proxy reached and authenticated against OpenCode.
+In the `/proxy` selector, highlight a profile and press `Shift+T`. The fork sends one minimal request to the OpenCode free-model endpoint through that profile (`POST /api/experimental/proxy/test`) and shows `Proxy test OK (<profile>, <ms> ms)` or `Proxy test failed (<profile>): <reason>`; the dialog stays open. `Default` tests the direct connection. A PXPool entry tests only an active lease; the `New proxy` and `Browse` entries ask you to pick a concrete profile first.
+
+In `Browse PXPool catalog…`, highlight an access and press `Shift+T` (plain letters keep filtering the list). The fork reuses an active lease for that access if one exists; otherwise it enables a probe-only lease, waits for it to become active, probes it through the same endpoint, and releases the probe-only lease afterwards. The result is shown as `Proxy test OK (<access>, <ms> ms)` or `Proxy test failed (<access>): <reason>`, and the catalog stays open.
+
+The test target is `https://opencode.ai/inference/openai/v1/chat/completions`; a 429 `FreeUsageLimitError` counts as success because it proves the proxy reached and authenticated against OpenCode.
 
 ### Logs
 

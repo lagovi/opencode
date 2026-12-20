@@ -215,13 +215,14 @@ export function DialogPxpoolCatalog(props: {
   const client = useClient()
   const data = useData()
   const location = useLocation()
-  const [catalog] = createResource(
-    () => props.directory ?? proxyDirectory(props.sessionID, data, location),
-    async (directory) => {
-      const response = await client.api.experimental.pxpool.catalog({ location: { directory } })
-      return response.data
-    },
-  )
+  const toast = useToast()
+  const log = useLog({ component: "pxpool" })
+  const [testing, setTesting] = createSignal<string>()
+  const directory = () => props.directory ?? proxyDirectory(props.sessionID, data, location)
+  const [catalog] = createResource(directory, async (directory) => {
+    const response = await client.api.experimental.pxpool.catalog({ location: { directory } })
+    return response.data
+  })
   const servers = createMemo(() => {
     const value = catalog()
     if (!value) return []
@@ -250,6 +251,70 @@ export function DialogPxpoolCatalog(props: {
     const messages = Object.values(value.warnings)
     return [...new Set([...stale, ...messages])]
   }
+  const test = async (accessId: string) => {
+    if (testing()) return
+    setTesting(accessId)
+    let createdLeaseID: string | undefined
+    const currentDirectory = directory()
+    try {
+      const existing = await client.api.experimental.pxpool.leases({ location: { directory: currentDirectory } })
+      let lease = existing.data.find(
+        (item) => item.accessId === accessId && (item.status === "active" || item.status === "starting"),
+      )
+      if (!lease) {
+        const enabled = await client.api.experimental.pxpool.enable({
+          location: { directory: currentDirectory },
+          mode: "access",
+          accessId,
+          transport: "http",
+        })
+        lease = enabled.data
+        createdLeaseID = lease.id
+      }
+      const deadline = Date.now() + 120_000
+      while (lease.status === "starting") {
+        if (Date.now() >= deadline) throw new Error("PXPool access is still starting")
+        await sleep(LEASE_POLL_MS)
+        const polled = await client.api.experimental.pxpool.lease({
+          leaseID: lease.id,
+          location: { directory: currentDirectory },
+        })
+        lease = polled.data
+      }
+      if (lease.status !== "active") throw new Error(lease.error ?? `PXPool lease ${lease.status}`)
+      const response = await client.api.experimental.proxy.test({
+        location: { directory: currentDirectory },
+        profile: lease.profileId,
+      })
+      const result = response.data
+      if (result.ok) {
+        const detail = result.detail ? ` · ${result.detail}` : ""
+        toast.show({ message: `Proxy test OK (${accessId}, ${result.latencyMs} ms)${detail}`, variant: "success" })
+        return
+      }
+      const reason = result.error ?? `HTTP ${result.status ?? "?"}`
+      log.warn("PXPool proxy test failed", { accessId, status: result.status, error: result.error })
+      toast.show({ message: `Proxy test failed (${accessId}): ${reason}`, variant: "error" })
+    } catch (error) {
+      const message = errorMessage(error)
+      log.warn("PXPool proxy test failed", { accessId, error: message })
+      toast.show({ message: `Proxy test failed (${accessId}): ${message}`, variant: "error" })
+    } finally {
+      if (createdLeaseID) {
+        // A probe-only lease is released so repeated tests do not consume PXPool instance slots.
+        await client.api.experimental.pxpool
+          .release({ leaseID: createdLeaseID, location: { directory: currentDirectory } })
+          .catch((error) => {
+            log.warn("failed to release PXPool test lease", {
+              accessId,
+              leaseID: createdLeaseID,
+              error: errorMessage(error),
+            })
+          })
+      }
+      setTesting(undefined)
+    }
+  }
   return (
     <Show
       when={!catalog.error}
@@ -270,6 +335,15 @@ export function DialogPxpoolCatalog(props: {
         description={warnings().length > 0 ? warnings().join(" · ") : "Only accesses that PXPool can enable are listed"}
         locked={catalog.loading}
         options={options()}
+        actions={[
+          {
+            command: "session.proxy.test",
+            title: testing() ? "testing…" : "test",
+            bind: "shift+t",
+            disabled: () => testing() !== undefined,
+            onTrigger: (option) => void test(option.value),
+          },
+        ]}
         emptyView={
           catalog.loading ? (
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>

@@ -2,6 +2,21 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-019 — Move the proxy probe to Shift+T and support it in the PXPool catalog
+
+**Date:** 2026-12-21
+
+**Status:** Implemented and verified by TUI tests and typecheck; installed binary not rebuilt yet
+
+**Source:** User request that proxy testing also work in `Browse PXPool catalog`, where plain letters filter the list, and that the shortcut change from `t` to `Shift+T`
+
+- `session.proxy.test` now defaults to `shift+t` in `packages/tui/src/config/keybind.ts`, and both `DialogProxy` (`session-proxy.tsx`) and `DialogPxpoolCatalog` (`session-pxpool.tsx`) bind their `test` action to `shift+t`. Plain letters keep filtering the catalog list.
+- `DialogPxpoolCatalog` implements the probe for the highlighted access: it reuses an existing `active`/`starting` lease for that access when present; otherwise it calls `POST /api/experimental/pxpool/leases` with `{ mode: "access", accessId, transport: "http" }`, polls `GET /api/experimental/pxpool/leases/:id` every 750 ms until the lease leaves `starting` (120 s cap), then calls `POST /api/experimental/proxy/test` with the lease's `pxpool:<access>` profile. A lease created only for the probe is released afterwards (`POST .../release`), so repeated tests do not consume PXPool instance slots; a pre-existing lease is left untouched.
+- Toasts reuse the `/proxy` wording: `Proxy test OK (<access>, <ms> ms)` with optional detail, or `Proxy test failed (<access>): <reason>`; failures are logged with `useLog({ component: "pxpool" })`. The catalog dialog stays open.
+- Verified: `packages/tui` typecheck passed (2,186 files); `packages/tui/test/session-proxy.test.tsx` now has 9 passing tests, including the updated `/proxy` `Shift+T` test and a new catalog test asserting the probe request, the release of the probe-only lease, and the dialog staying open.
+
+**Consequences:** Users can probe any enableable PXPool access from the catalog before selecting it. A probe of an access without a live instance starts a PXPool tunnel (up to the PXPool enable timeout) and releases it afterwards; the installed `opencodefork` binary has not been rebuilt with this change yet.
+
 ## D-018 — Add a live proxy probe (`t`), log proxy/PXPool failures, and make PXPool access selection resilient
 
 **Date:** 2026-12-21

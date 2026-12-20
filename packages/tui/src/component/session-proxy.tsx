@@ -294,7 +294,7 @@ export function DialogProxy(props: {
           {
             command: "session.proxy.test",
             title: testing() ? "testing…" : "test",
-            bind: "t",
+            bind: "shift+t",
             disabled: () => testing() !== undefined,
             onTrigger: (option) => test(option.value),
           },
