@@ -29568,6 +29568,9 @@
           "ok": {
             "type": "boolean"
           },
+          "verdict": {
+            "$ref": "#/components/schemas/Proxy.TestVerdict"
+          },
           "status": {
             "type": "number"
           },
@@ -29579,10 +29582,33 @@
           },
           "error": {
             "type": "string"
+          },
+          "timings": {
+            "$ref": "#/components/schemas/Proxy.TestTimings"
           }
         },
-        "required": ["ok", "latencyMs"],
+        "required": ["ok", "verdict", "latencyMs"],
         "additionalProperties": false
+      },
+      "Proxy.TestTimings": {
+        "type": "object",
+        "properties": {
+          "resolveMs": {
+            "type": "number"
+          },
+          "requestMs": {
+            "type": "number"
+          },
+          "totalMs": {
+            "type": "number"
+          }
+        },
+        "required": ["resolveMs", "requestMs", "totalMs"],
+        "additionalProperties": false
+      },
+      "Proxy.TestVerdict": {
+        "type": "string",
+        "enum": ["free", "quota", "error"]
       },
       "Pty": {
         "type": "object",
@@ -29934,6 +29960,9 @@
           },
           "transport": {
             "$ref": "#/components/schemas/Pxpool.Transport"
+          },
+          "ephemeral": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -29978,6 +30007,12 @@
           "owned": {
             "type": "boolean"
           },
+          "ephemeral": {
+            "type": "boolean"
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/Pxpool.LeaseStatus"
           },
@@ -30004,6 +30039,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "pendingJobUrl": {
+            "type": "string"
           },
           "error": {
             "type": "string"

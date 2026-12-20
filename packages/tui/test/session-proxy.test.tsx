@@ -370,8 +370,15 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
 test("/proxy tests the highlighted profile with Shift+T without closing the dialog", async () => {
   const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
   const tested: Array<Record<string, unknown>> = []
-  let outcome: { ok: boolean; status?: number; latencyMs: number; error?: string } = {
+  let outcome: {
+    ok: boolean
+    verdict: "free" | "quota" | "error"
+    status?: number
+    latencyMs: number
+    error?: string
+  } = {
     ok: true,
+    verdict: "free",
     status: 200,
     latencyMs: 120,
   }
@@ -405,17 +412,26 @@ test("/proxy tests the highlighted profile with Shift+T without closing the dial
   // Move to the first configured profile, then probe it with Shift+T.
   setup.mockInput.pressArrow("down")
   setup.mockInput.pressKey("t", { shift: true })
-  await setup.waitForFrame((frame) => frame.includes("Proxy test OK (psiphon-http"), { maxPasses: 200 })
+  await setup.waitForFrame((frame) => frame.includes("Proxy test F (psiphon-http"), { maxPasses: 200 })
   expect(tested[0]).toEqual({ profile: "psiphon-http" })
   // The dialog stays open after the probe.
   expect(setup.captureCharFrame()).toContain("Select proxy")
 
-  outcome = { ok: false, latencyMs: 5, error: "HTTP 502" }
+  outcome = { ok: false, verdict: "error", latencyMs: 5, error: "HTTP 502" }
   setup.mockInput.pressKey("t", { shift: true })
   await setup.waitForFrame((frame) => frame.includes("Proxy test failed (psiphon-http): HTTP 502"), {
     maxPasses: 200,
   })
   expect(tested[1]).toEqual({ profile: "psiphon-http" })
+  expect(setup.captureCharFrame()).toContain("Select proxy")
+
+  outcome = { ok: true, verdict: "quota", status: 429, latencyMs: 80 }
+  setup.mockInput.pressKey("t", { shift: true })
+  await setup.waitForFrame(
+    (frame) => frame.includes("Proxy test Q (psiphon-http, 80 ms)") && frame.includes("quota exhausted"),
+    { maxPasses: 200 },
+  )
+  expect(tested[2]).toEqual({ profile: "psiphon-http" })
   expect(setup.captureCharFrame()).toContain("Select proxy")
 })
 
@@ -487,7 +503,10 @@ test("PXPool catalog tests the highlighted access with Shift+T and releases a pr
       if (url.pathname === "/api/experimental/proxy/test" && request.method === "POST") {
         const body = (await request.json()) as Record<string, unknown>
         tested.push(body)
-        return json({ location, data: { profile: body.profile, ok: true, status: 200, latencyMs: 42 } })
+        return json({
+          location,
+          data: { profile: body.profile, ok: true, verdict: "free", status: 200, latencyMs: 42 },
+        })
       }
       return undefined
     },
@@ -506,7 +525,7 @@ test("PXPool catalog tests the highlighted access with Shift+T and releases a pr
   await setup.waitForFrame((frame) => frame.includes("PXPool catalog") && frame.includes("psiphon:5.6.7.8"))
   // Typing letters filters; Shift+T probes the highlighted access without closing the catalog.
   setup.mockInput.pressKey("t", { shift: true })
-  await setup.waitForFrame((frame) => frame.includes("Proxy test OK (psiphon:5.6.7.8, 42 ms)"), { maxPasses: 200 })
+  await setup.waitForFrame((frame) => frame.includes("Proxy test F (psiphon:5.6.7.8, 42 ms)"), { maxPasses: 200 })
   expect(tested).toEqual([{ profile: "pxpool:psiphon:5.6.7.8" }])
   await setup.waitForFrame(() => released.length === 1, { maxPasses: 200 })
   expect(released).toEqual(["/api/experimental/pxpool/leases/pxl_catalog/release"])

@@ -71,6 +71,8 @@ export const Lease = Schema.Struct({
   accessId: Schema.String,
   instanceId: optional(Schema.String),
   owned: Schema.Boolean,
+  ephemeral: optional(Schema.Boolean),
+  cancelRequested: optional(Schema.Boolean),
   status: LeaseStatus,
   transport: optional(Transport),
   httpUrl: optional(Schema.String),
@@ -79,6 +81,7 @@ export const Lease = Schema.Struct({
   socksPort: optional(Schema.Finite),
   exitIp: optional(Schema.String),
   exitIps: Schema.Array(Schema.String),
+  pendingJobUrl: optional(Schema.String),
   error: optional(Schema.String),
   sessionIDs: Schema.Array(Schema.String),
   createdAt: Schema.Finite,
@@ -90,6 +93,7 @@ export const EnableInput = Schema.Struct({
   accessId: optional(Schema.String),
   sessionID: optional(Schema.String),
   transport: optional(Transport),
+  ephemeral: optional(Schema.Boolean),
 }).annotate({ identifier: "Pxpool.EnableInput" })
 export type EnableInput = typeof EnableInput.Type
 

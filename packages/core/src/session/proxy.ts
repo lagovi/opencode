@@ -40,7 +40,7 @@ export interface Interface {
 /** Probe target and payload: one minimal chat completion against the OpenCode free-model endpoint. */
 export const TEST_URL = "https://opencode.ai/inference/openai/v1/chat/completions"
 export const TEST_MODEL = "big-pickle"
-export const TEST_TIMEOUT_MS = 20_000
+export const TEST_TIMEOUT_MS = 10_000
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionProxy") {}
 
@@ -164,7 +164,9 @@ export const layer = Layer.effect(
       const started = Date.now()
       const profile = id === undefined ? undefined : yield* resolve(id)
       const handle = profile === undefined ? undefined : yield* agent(profile)
+      const resolveMs = Date.now() - started
       const send = handle?.fetch ?? globalThis.fetch
+      const requestStarted = Date.now()
       const response = yield* Effect.tryPromise({
         try: (signal) =>
           send(url ?? TEST_URL, {
@@ -181,23 +183,40 @@ export const layer = Layer.effect(
           } as RequestInit & { dispatcher?: unknown }),
         catch: (error) => new ProxyError({ message: sanitizeProbeError(error) }),
       }).pipe(Effect.result)
-      const latencyMs = Date.now() - started
-      const base = { ...(id === undefined ? {} : { profile: id }), latencyMs }
+      const requestMs = Date.now() - requestStarted
+      const timings = () => ({ resolveMs, requestMs, totalMs: Date.now() - started })
+      const base = { ...(id === undefined ? {} : { profile: id }), latencyMs: Date.now() - started }
       if (Result.isFailure(response)) {
-        yield* Effect.logWarning("proxy test failed", { profile: id ?? "default", error: response.failure.message })
-        return { ...base, ok: false, error: response.failure.message }
+        const error = response.failure.message
+        yield* Effect.logWarning("proxy test failed", { profile: id ?? "default", error })
+        yield* Effect.logInfo("proxy test timing", { profile: id ?? "default", verdict: "error", ...timings() })
+        return { ...base, ok: false, verdict: "error" as const, error, timings: timings() }
       }
       const status = response.success.status
       const body = yield* Effect.promise(() => response.success.text().catch(() => ""))
-      // 200 proves the model answered. A 429 free-limit refusal still proves the proxy reached OpenCode
-      // and authenticated, which is what the probe checks; any other status is a failure.
+      const measured = timings()
+      // 200 proves the model answered and the free quota is available. A 429 free-limit refusal still
+      // proves the proxy reached OpenCode and authenticated, which is what reachability checks; any
+      // other status is a failure.
       if (status === 429 && body.includes("FreeUsageLimitError")) {
-        return { ...base, ok: true, status, detail: "OpenCode free limit reached; proxy is reachable" }
+        yield* Effect.logInfo("proxy test timing", { profile: id ?? "default", verdict: "quota", ...measured })
+        return {
+          ...base,
+          ok: true,
+          verdict: "quota" as const,
+          status,
+          detail: "OpenCode free limit reached; proxy is reachable",
+          timings: measured,
+        }
       }
-      if (status >= 200 && status < 300) return { ...base, ok: true, status }
+      if (status >= 200 && status < 300) {
+        yield* Effect.logInfo("proxy test timing", { profile: id ?? "default", verdict: "free", ...measured })
+        return { ...base, ok: true, verdict: "free" as const, status, timings: measured }
+      }
       const error = `HTTP ${status}`
       yield* Effect.logWarning("proxy test returned unexpected status", { profile: id ?? "default", status })
-      return { ...base, ok: false, status, error }
+      yield* Effect.logInfo("proxy test timing", { profile: id ?? "default", verdict: "error", ...measured })
+      return { ...base, ok: false, verdict: "error" as const, status, error, timings: measured }
     })
 
     return Service.of({ list, resolve, agent, test })

@@ -1,6 +1,6 @@
 import type { OpenCodeClient, SessionInfo } from "@opencode/client"
 import type { Context } from "@opencode/plugin/tui/context"
-import { createResource, createSignal, Show } from "solid-js"
+import { createEffect, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
@@ -10,6 +10,7 @@ import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
+import { PROXY_TEST_MARKERS, proxyTestColor, proxyTestMarker, useProxyTests } from "./proxy-test-state"
 import { DialogPxpoolCatalog, DialogPxpoolLease, PXPOOL_BROWSE, PXPOOL_NEW, isPxpoolProfile } from "./session-pxpool"
 
 /** Session metadata key that stores the selected proxy profile identifier. */
@@ -48,15 +49,22 @@ export function DialogProxy(props: {
   pending?: string
   onSelect?: (profile: string | undefined) => void
 }) {
-  const theme = useTheme()
+  const theme = useTheme().surface("dialog")
   const dialog = useDialog()
   const client = useClient()
   const data = useData()
   const location = useLocation()
   const toast = useToast()
   const log = useLog({ component: "proxy" })
+  const [tests, updateTests] = useProxyTests()
   const [saving, setSaving] = createSignal(false)
-  const [testing, setTesting] = createSignal<string>()
+  const [testing, setTesting] = createSignal<{ value: string; stage: string; started: number }>()
+  const [tick, setTick] = createSignal(0)
+  createEffect(() => {
+    if (!testing()) return
+    const timer = setInterval(() => setTick((value) => value + 1), 250)
+    onCleanup(() => clearInterval(timer))
+  })
   const [profiles] = createResource(
     () =>
       (props.sessionID ? data.session.get(props.sessionID)?.location?.directory : undefined) ??
@@ -172,11 +180,15 @@ export function DialogProxy(props: {
         current: true,
       })
     for (const profile of list) {
+      const result = tests.results[profile.id]
       entries.push({
         title: profile.id,
         value: profile.id,
         description: profile.url,
         current: active === profile.id,
+        gutter: proxyTestMarker(theme, result),
+        footer: result ? PROXY_TEST_MARKERS[result.verdict].label : undefined,
+        footerColor: result ? proxyTestColor(theme, result.verdict) : undefined,
       })
     }
     entries.push(
@@ -238,27 +250,47 @@ export function DialogProxy(props: {
     }
     const profile = value === DEFAULT_PROXY ? undefined : value
     const label = profile ?? DEFAULT_PROXY
-    setTesting(value)
+    const started = Date.now()
+    const record = (verdict: "free" | "quota" | "error") => {
+      void updateTests((draft) => {
+        draft.results[label] = { verdict, at: Date.now() }
+      })
+    }
+    setTesting({ value, stage: "probing OpenCode through the proxy", started })
     void client.api.experimental.proxy
       .test({ location: { directory: directory() }, profile })
       .then((response) => {
         const result = response.data
+        const total = Date.now() - started
+        const timings = result.timings
+        record(result.verdict)
+        log.info("proxy test finished", {
+          profile: label,
+          verdict: result.verdict,
+          totalMs: total,
+          ...(timings ? { ...timings } : {}),
+        })
         if (result.ok) {
           const detail = result.detail ? ` · ${result.detail}` : ""
+          const variant = result.verdict === "quota" ? "warning" : "success"
           toast.show({
-            message: `Proxy test OK (${label}, ${result.latencyMs} ms)${detail}`,
-            variant: "success",
+            message: `Proxy test ${PROXY_TEST_MARKERS[result.verdict].letter} (${label}, ${result.latencyMs} ms)${detail} · ${total} ms`,
+            variant,
           })
           return
         }
         const reason = result.error ?? `HTTP ${result.status ?? "?"}`
-        log.warn("proxy test failed", { profile: label, status: result.status, error: result.error })
-        toast.show({ message: `Proxy test failed (${label}): ${reason}`, variant: "error" })
+        log.warn("proxy test failed", { profile: label, status: result.status, error: result.error, totalMs: total })
+        toast.show({ message: `Proxy test failed (${label}): ${reason} · ${total} ms`, variant: "error" })
       })
       .catch((error) => {
         const message = errorMessage(error)
-        log.warn("proxy test request failed", { profile: label, error: message })
-        toast.show({ message: `Proxy test failed (${label}): ${message}`, variant: "error" })
+        record("error")
+        log.warn("proxy test request failed", { profile: label, error: message, totalMs: Date.now() - started })
+        toast.show({
+          message: `Proxy test failed (${label}): ${message} · ${Date.now() - started} ms`,
+          variant: "error",
+        })
       })
       .finally(() => setTesting(undefined))
   }
@@ -293,7 +325,11 @@ export function DialogProxy(props: {
         actions={[
           {
             command: "session.proxy.test",
-            title: testing() ? "testing…" : "test",
+            title: () => {
+              tick()
+              const current = testing()
+              return current ? `${current.stage} (${((Date.now() - current.started) / 1000).toFixed(1)} s)` : "test"
+            },
             bind: "shift+t",
             disabled: () => testing() !== undefined,
             onTrigger: (option) => test(option.value),

@@ -1,5 +1,5 @@
-import type { PxpoolLease, PxpoolServer } from "@opencode/client"
-import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import type { PxpoolLease, PxpoolServer, ProxyTestResult, ProxyTestVerdict } from "@opencode/client"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
@@ -10,11 +10,17 @@ import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
 import { Spinner } from "./spinner"
+import { PROXY_TEST_MARKERS, proxyTestColor, proxyTestMarker, useProxyTests } from "./proxy-test-state"
 import { DEFAULT_PROXY, selectProxyProfile } from "./session-proxy"
 
 const LEASE_POLL_MS = 750
+/** A probe must stay fast: it never waits for a PXPool tunnel longer than this. */
+const PROBE_ENABLE_TIMEOUT_MS = 20_000
+const PROBE_TIMEOUT_MS = 10_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+const elapsed = (started: number) => `${((Date.now() - started) / 1000).toFixed(1)} s`
 
 function proxyDirectory(
   sessionID: string | undefined,
@@ -210,14 +216,21 @@ export function DialogPxpoolCatalog(props: {
   directory?: string
   onSelect?: (profile: string | undefined) => void
 }) {
-  const theme = useTheme()
+  const theme = useTheme().surface("dialog")
   const dialog = useDialog()
   const client = useClient()
   const data = useData()
   const location = useLocation()
   const toast = useToast()
   const log = useLog({ component: "pxpool" })
-  const [testing, setTesting] = createSignal<string>()
+  const [tests, updateTests] = useProxyTests()
+  const [testing, setTesting] = createSignal<{ accessId: string; stage: string; started: number }>()
+  const [tick, setTick] = createSignal(0)
+  createEffect(() => {
+    if (!testing()) return
+    const timer = setInterval(() => setTick((value) => value + 1), 250)
+    onCleanup(() => clearInterval(timer))
+  })
   const directory = () => props.directory ?? proxyDirectory(props.sessionID, data, location)
   const [catalog] = createResource(directory, async (directory) => {
     const response = await client.api.experimental.pxpool.catalog({ location: { directory } })
@@ -233,6 +246,16 @@ export function DialogPxpoolCatalog(props: {
         return rank !== 0 ? rank : left.id.localeCompare(right.id)
       })
   })
+  const record = (accessId: string, verdict: ProxyTestVerdict, result?: ProxyTestResult) => {
+    void updateTests((draft) => {
+      draft.results[accessId] = {
+        verdict,
+        ...(result?.latencyMs === undefined ? {} : { latencyMs: result.latencyMs }),
+        ...(result?.detail === undefined ? {} : { detail: result.detail }),
+        at: Date.now(),
+      }
+    })
+  }
   const options = (): DialogSelectOption<string>[] =>
     servers().map((server) => ({
       title: server.id,
@@ -241,19 +264,34 @@ export function DialogPxpoolCatalog(props: {
       searchText: `${server.family} ${server.countryName ?? ""} ${server.countryCode ?? ""} ${server.channel ?? ""}`,
       category: server.family,
       current: false,
+      gutter: proxyTestMarker(theme, tests.results[server.id]),
+      footer: tests.results[server.id] ? PROXY_TEST_MARKERS[tests.results[server.id].verdict].label : undefined,
+      footerColor: tests.results[server.id] ? proxyTestColor(theme, tests.results[server.id].verdict) : undefined,
     }))
   const warnings = () => {
     const value = catalog()
     if (!value) return []
     const stale = Object.entries(value.stale)
       .filter((entry) => entry[1])
-      .map(([key]) => `${key} metadata is stale`)
+      .map(([key, _value]) => `${key} metadata is stale`)
     const messages = Object.values(value.warnings)
     return [...new Set([...stale, ...messages])]
   }
   const test = async (accessId: string) => {
-    if (testing()) return
-    setTesting(accessId)
+    const active = testing()
+    if (active) return
+    const started = Date.now()
+    const timings: Record<string, number> = {}
+    let previousKey: string | undefined
+    let stageStarted = started
+    const stage = (name: string, key: string) => {
+      const now = Date.now()
+      if (previousKey) timings[previousKey] = now - stageStarted
+      previousKey = key
+      stageStarted = now
+      setTesting({ accessId, stage: name, started })
+    }
+    stage("checking existing leases", "leaseLookupMs")
     let createdLeaseID: string | undefined
     const currentDirectory = directory()
     try {
@@ -261,44 +299,80 @@ export function DialogPxpoolCatalog(props: {
       let lease = existing.data.find(
         (item) => item.accessId === accessId && (item.status === "active" || item.status === "starting"),
       )
-      if (!lease) {
+      if (lease) {
+        stage("probing OpenCode through the proxy", "probeMs")
+      } else {
+        stage("enabling PXPool access", "enableRequestMs")
         const enabled = await client.api.experimental.pxpool.enable({
           location: { directory: currentDirectory },
           mode: "access",
           accessId,
           transport: "http",
+          ephemeral: true,
         })
         lease = enabled.data
         createdLeaseID = lease.id
-      }
-      const deadline = Date.now() + 120_000
-      while (lease.status === "starting") {
-        if (Date.now() >= deadline) throw new Error("PXPool access is still starting")
-        await sleep(LEASE_POLL_MS)
-        const polled = await client.api.experimental.pxpool.lease({
-          leaseID: lease.id,
-          location: { directory: currentDirectory },
-        })
-        lease = polled.data
+        stage("waiting for the tunnel", "tunnelWaitMs")
+        const deadline = Date.now() + PROBE_ENABLE_TIMEOUT_MS
+        while (lease.status === "starting") {
+          if (Date.now() >= deadline) {
+            await client.api.experimental.pxpool
+              .release({ leaseID: lease.id, location: { directory: currentDirectory } })
+              .catch(() => undefined)
+            throw new Error(`PXPool did not bring the access up within ${PROBE_ENABLE_TIMEOUT_MS / 1000} s`)
+          }
+          await sleep(LEASE_POLL_MS)
+          const polled = await client.api.experimental.pxpool.lease({
+            leaseID: lease.id,
+            location: { directory: currentDirectory },
+          })
+          lease = polled.data
+        }
+        stage("probing OpenCode through the proxy", "probeMs")
       }
       if (lease.status !== "active") throw new Error(lease.error ?? `PXPool lease ${lease.status}`)
-      const response = await client.api.experimental.proxy.test({
-        location: { directory: currentDirectory },
-        profile: lease.profileId,
-      })
+      const response = await Promise.race([
+        client.api.experimental.proxy.test({ location: { directory: currentDirectory }, profile: lease.profileId }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("probe request timed out")), PROBE_TIMEOUT_MS),
+        ),
+      ])
+      timings.probeMs = Date.now() - stageStarted
+      previousKey = undefined
       const result = response.data
+      record(accessId, result.verdict, result)
+      const total = Date.now() - started
+      log.info("PXPool proxy test finished", {
+        accessId,
+        verdict: result.verdict,
+        totalMs: total,
+        ...timings,
+      })
       if (result.ok) {
         const detail = result.detail ? ` · ${result.detail}` : ""
-        toast.show({ message: `Proxy test OK (${accessId}, ${result.latencyMs} ms)${detail}`, variant: "success" })
+        const variant = result.verdict === "quota" ? "warning" : "success"
+        toast.show({
+          message: `Proxy test ${PROXY_TEST_MARKERS[result.verdict].letter} (${accessId}, ${result.latencyMs} ms)${detail} · ${total} ms`,
+          variant,
+        })
         return
       }
       const reason = result.error ?? `HTTP ${result.status ?? "?"}`
-      log.warn("PXPool proxy test failed", { accessId, status: result.status, error: result.error })
-      toast.show({ message: `Proxy test failed (${accessId}): ${reason}`, variant: "error" })
+      log.warn("PXPool proxy test failed", {
+        accessId,
+        status: result.status,
+        error: result.error,
+        totalMs: total,
+        ...timings,
+      })
+      toast.show({ message: `Proxy test failed (${accessId}): ${reason} · ${total} ms`, variant: "error" })
     } catch (error) {
       const message = errorMessage(error)
-      log.warn("PXPool proxy test failed", { accessId, error: message })
-      toast.show({ message: `Proxy test failed (${accessId}): ${message}`, variant: "error" })
+      record(accessId, "error")
+      const total = Date.now() - started
+      if (previousKey && timings[previousKey] === undefined) timings[previousKey] = Date.now() - stageStarted
+      log.warn("PXPool proxy test failed", { accessId, error: message, totalMs: total, ...timings })
+      toast.show({ message: `Proxy test failed (${accessId}): ${message} · ${total} ms`, variant: "error" })
     } finally {
       if (createdLeaseID) {
         // A probe-only lease is released so repeated tests do not consume PXPool instance slots.
@@ -314,6 +388,12 @@ export function DialogPxpoolCatalog(props: {
       }
       setTesting(undefined)
     }
+  }
+  const progress = () => {
+    tick()
+    const current = testing()
+    if (!current) return undefined
+    return `${current.stage} (${elapsed(current.started)})`
   }
   return (
     <Show
@@ -332,13 +412,16 @@ export function DialogPxpoolCatalog(props: {
         title="PXPool catalog"
         titlePlaceholder="Search PXPool accesses"
         searchInTitle
-        description={warnings().length > 0 ? warnings().join(" · ") : "Only accesses that PXPool can enable are listed"}
+        description={
+          progress() ??
+          (warnings().length > 0 ? warnings().join(" · ") : "Only accesses that PXPool can enable are listed")
+        }
         locked={catalog.loading}
         options={options()}
         actions={[
           {
             command: "session.proxy.test",
-            title: testing() ? "testing…" : "test",
+            title: progress() ?? "test",
             bind: "shift+t",
             disabled: () => testing() !== undefined,
             onTrigger: (option) => void test(option.value),

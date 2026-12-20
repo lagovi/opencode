@@ -13931,11 +13931,31 @@ pub struct ExperimentalProxyTestInput {
     pub profile: Option<String>,
 }
 
+literal_enum! {
+/// `Proxy.TestVerdict`
+ProxyTestVerdict {
+    Free => "free",
+    Quota => "quota",
+    Error => "error",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ProxyTestTimings {
+    #[serde(rename = "resolveMs", serialize_with = "crate::ser::number")]
+    pub resolve_ms: f64,
+    #[serde(rename = "requestMs", serialize_with = "crate::ser::number")]
+    pub request_ms: f64,
+    #[serde(rename = "totalMs", serialize_with = "crate::ser::number")]
+    pub total_ms: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProxyTestResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     pub ok: bool,
+    pub verdict: ProxyTestVerdict,
     #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
     pub status: Option<f64>,
     #[serde(rename = "latencyMs", serialize_with = "crate::ser::number")]
@@ -13944,9 +13964,11 @@ pub struct ProxyTestResult {
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<ProxyTestTimings>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExperimentalProxyTestOutput {
     pub location: LocationPublicRef,
     pub data: ProxyTestResult,
@@ -14095,6 +14117,10 @@ pub struct PxpoolLease {
     #[serde(rename = "instanceId", default, skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
     pub owned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ephemeral: Option<bool>,
+    #[serde(rename = "cancelRequested", default, skip_serializing_if = "Option::is_none")]
+    pub cancel_requested: Option<bool>,
     pub status: PxpoolLeaseStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<PxpoolTransport>,
@@ -14120,6 +14146,8 @@ pub struct PxpoolLease {
     pub exit_ip: Option<String>,
     #[serde(rename = "exitIps")]
     pub exit_ips: Vec<String>,
+    #[serde(rename = "pendingJobUrl", default, skip_serializing_if = "Option::is_none")]
+    pub pending_job_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(rename = "sessionIDs")]
@@ -14164,6 +14192,7 @@ pub struct ExperimentalPxpoolEnableInput {
     pub access_id: Option<String>,
     pub session_id: Option<String>,
     pub transport: Option<PxpoolTransport>,
+    pub ephemeral: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

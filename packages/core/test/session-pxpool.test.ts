@@ -25,6 +25,14 @@ interface MockServer {
   failEnable?: string
   failAccesses?: string[]
   onEnable?: (body: unknown, path?: string) => void
+  /** Keep the enable job running until this returns true; lets tests release a lease mid-enable. */
+  holdEnable?: () => boolean
+  /** Keep the disable job running until this returns true; lets tests observe a deferred release. */
+  holdDisable?: () => boolean
+  /** Keep the enable job running until this returns true; lets tests observe deferred cancellation. */
+  onEnableRequest?: (body: unknown, path?: string) => void
+  onDisableRequest?: (instanceId: string) => void
+  disableRequests?: string[]
 }
 
 const defaultServer = (): MockServer => ({
@@ -115,6 +123,7 @@ const makeMockClient = (state: MockServer) =>
       if (pathname === "/api/v1/servers") return json(state.catalog)
       if (pathname === "/api/v1/instances") return json({ api_version: 1, instances: state.instances })
       if (pathname.endsWith("/enable") && request.method === "POST") {
+        state.onEnableRequest?.(body, pathname)
         state.onEnable?.(body, pathname)
         if (state.enableStatus !== undefined) return json(state.enableBody ?? { error: "nope" }, state.enableStatus)
         const family = pathname.split("/")[4] ?? ""
@@ -137,35 +146,62 @@ const makeMockClient = (state: MockServer) =>
             }
         if (created && !state.instances.some((item) => (item as { id?: string }).id === created.id))
           state.instances.push(created)
-        state.jobs["job-enable"] = failCode
-          ? {
-              status: "failed",
-              result: {
-                code: failCode,
-                guidance: "review current instances and close preserved non-active state before retry",
-              },
-            }
-          : {
-              status: "succeeded",
-              result: {
-                instance: {
-                  id: created?.id ?? "s-test-1",
-                  http_port: 19100,
-                  socks_port: 19101,
-                  exit_ip: "5.6.7.8",
-                  exit_ips: ["5.6.7.8"],
+        state.jobs["job-enable"] = state.holdEnable?.()
+          ? { status: "running" }
+          : failCode
+            ? {
+                status: "failed",
+                result: {
+                  code: failCode,
+                  guidance: "review current instances and close preserved non-active state before retry",
                 },
-              },
-            }
+              }
+            : {
+                status: "succeeded",
+                result: {
+                  instance: {
+                    id: created?.id ?? "s-test-1",
+                    http_port: 19100,
+                    socks_port: 19101,
+                    exit_ip: "5.6.7.8",
+                    exit_ips: ["5.6.7.8"],
+                  },
+                },
+              }
         return json({ job: { id: "job-enable", url: "/api/v1/jobs/job-enable" } }, 202)
       }
-      if (pathname === "/api/v1/jobs/job-enable")
+      if (pathname === "/api/v1/jobs/job-enable") {
+        if (state.jobs["job-enable"] && (state.jobs["job-enable"] as { status?: string }).status === "running") {
+          if (state.holdEnable?.()) return json({ job: { status: "running" } })
+          state.jobs["job-enable"] = {
+            status: "succeeded",
+            result: {
+              instance: {
+                id: "s-test-1",
+                http_port: 19100,
+                socks_port: 19101,
+                exit_ip: "5.6.7.8",
+                exit_ips: ["5.6.7.8"],
+              },
+            },
+          }
+        }
         return json({ job: state.jobs["job-enable"] ?? { status: "running" } })
+      }
       if (pathname.startsWith("/api/v1/instances/") && pathname.endsWith("/disable")) {
-        state.jobs["job-disable"] = { status: "succeeded" }
+        const instanceId = decodeURIComponent(pathname.split("/")[4] ?? "")
+        state.disableRequests?.push(instanceId)
+        state.onDisableRequest?.(instanceId)
+        state.jobs["job-disable"] = state.holdDisable?.() ? { status: "running" } : { status: "succeeded" }
         return json({ job: { id: "job-disable", url: "/api/v1/jobs/job-disable" } }, 202)
       }
-      if (pathname === "/api/v1/jobs/job-disable") return json({ job: state.jobs["job-disable"] })
+      if (pathname === "/api/v1/jobs/job-disable") {
+        if (state.jobs["job-disable"] && (state.jobs["job-disable"] as { status?: string }).status === "running") {
+          if (state.holdDisable?.()) return json({ job: { status: "running" } })
+          state.jobs["job-disable"] = { status: "succeeded" }
+        }
+        return json({ job: state.jobs["job-disable"] })
+      }
       return json({ error: "not found" }, 404)
     }),
   )
@@ -432,6 +468,57 @@ it.live("reuses an active lease instead of starting another access", () =>
     const second = yield* pxpool.enable({ mode: "opencode" })
     expect(second.id).toBe(first.id)
     expect(state.requests.filter((request) => request.path.endsWith("/enable"))).toHaveLength(0)
+  }).pipe(Effect.scoped),
+)
+
+it.live("keeps a probe-only ephemeral lease separate from session leases", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-ephemeral-")).path
+    const state = defaultServer()
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const probe = yield* pxpool.enable({ accessId: "psiphon:1.2.3.4", ephemeral: true })
+    expect(probe.ephemeral).toBe(true)
+    const probeActive = yield* waitActive(pxpool, probe.id)
+    expect(probeActive).toMatchObject({ status: "active", ephemeral: true, owned: true })
+
+    const session = yield* pxpool.enable({ accessId: "psiphon:1.2.3.4", sessionID: "ses_a" })
+    expect(session.id).not.toBe(probe.id)
+    expect(session.ephemeral).toBeUndefined()
+    const sessionActive = yield* waitActive(pxpool, session.id)
+    expect(sessionActive).toMatchObject({ status: "active", owned: false, instanceId: "s-test-1" })
+
+    // A probe may reuse a session lease instead of creating another one.
+    const reused = yield* pxpool.enable({ accessId: "psiphon:1.2.3.4", ephemeral: true })
+    expect(reused.id).toBe(session.id)
+  }).pipe(Effect.scoped),
+)
+
+it.live("defers releasing a starting lease until the enable job finishes", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-cancel-")).path
+    const state = defaultServer()
+    state.disableRequests = []
+    let hold = true
+    state.holdEnable = () => hold
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const lease = yield* pxpool.enable({ accessId: "psiphon:1.2.3.4", ephemeral: true })
+    expect(lease.status).toBe("starting")
+    // Release while the enable job is still running: the lease is flagged, not disabled yet.
+    const released = yield* pxpool.release({ leaseID: lease.id })
+    expect(released[0]?.status).toBe("released")
+    expect(yield* pxpool.leases()).toEqual([])
+    expect(state.disableRequests).toEqual([])
+    hold = false
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (state.disableRequests?.length === 1) break
+      yield* Effect.sleep("50 millis")
+    }
+    expect(state.disableRequests).toEqual(["s-test-1"])
+    expect(yield* pxpool.leases()).toEqual([])
   }).pipe(Effect.scoped),
 )
 

@@ -117,8 +117,11 @@ it.live("probes the direct connection against a reachable endpoint", () =>
       const directory = yield* Effect.promise(() => writeConfig(JSON.stringify({ proxies: {} })))
       const proxy = yield* SessionProxy.Service.pipe(Effect.provide(proxyLayer(directory)))
       const response = yield* proxy.test(undefined, `http://127.0.0.1:${server.port}/models`)
-      expect(response).toMatchObject({ ok: true, status: 200 })
+      expect(response).toMatchObject({ ok: true, verdict: "free", status: 200 })
       expect(response.latencyMs).toBeGreaterThanOrEqual(0)
+      expect(response.timings?.totalMs).toBeGreaterThanOrEqual(0)
+      expect(response.timings?.resolveMs).toBeGreaterThanOrEqual(0)
+      expect(response.timings?.requestMs).toBeGreaterThanOrEqual(0)
     } finally {
       server.stop(true)
     }
@@ -132,7 +135,40 @@ it.live("reports an unreachable profile as a failed probe without throwing", () 
     )
     const proxy = yield* SessionProxy.Service.pipe(Effect.provide(proxyLayer(directory)))
     const response = yield* proxy.test("http-proxy", "http://127.0.0.1:1/models")
-    expect(response).toMatchObject({ profile: "http-proxy", ok: false })
+    expect(response).toMatchObject({ profile: "http-proxy", ok: false, verdict: "error" })
     expect(response.error).toBeDefined()
+    expect(response.timings).toBeDefined()
+  }),
+)
+
+it.live("classifies a free-quota refusal as reachable and other statuses as errors", () =>
+  Effect.gen(function* () {
+    let status = 429
+    let body = JSON.stringify({ error: { type: "FreeUsageLimitError", message: "Free usage limit reached" } })
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response(body, { status }),
+    })
+    try {
+      const directory = yield* Effect.promise(() => writeConfig(JSON.stringify({ proxies: {} })))
+      const proxy = yield* SessionProxy.Service.pipe(Effect.provide(proxyLayer(directory)))
+      const url = `http://127.0.0.1:${server.port}/models`
+      const quota = yield* proxy.test(undefined, url)
+      expect(quota).toMatchObject({ ok: true, verdict: "quota", status: 429 })
+      expect(quota.timings?.requestMs).toBeGreaterThanOrEqual(0)
+
+      status = 429
+      body = JSON.stringify({ error: { type: "OtherError" } })
+      const otherQuota = yield* proxy.test(undefined, url)
+      expect(otherQuota).toMatchObject({ ok: false, verdict: "error", status: 429, error: "HTTP 429" })
+
+      status = 502
+      body = "bad gateway"
+      const failed = yield* proxy.test(undefined, url)
+      expect(failed).toMatchObject({ ok: false, verdict: "error", status: 502, error: "HTTP 502" })
+      expect(failed.timings).toBeDefined()
+    } finally {
+      server.stop(true)
+    }
   }),
 )

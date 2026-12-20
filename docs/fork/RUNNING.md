@@ -95,15 +95,18 @@ In `/proxy`:
 
 ### Testing a proxy from the menu
 
-In the `/proxy` selector, highlight a profile and press `Shift+T`. The fork sends one minimal request to the OpenCode free-model endpoint through that profile (`POST /api/experimental/proxy/test`) and shows `Proxy test OK (<profile>, <ms> ms)` or `Proxy test failed (<profile>): <reason>`; the dialog stays open. `Default` tests the direct connection. A PXPool entry tests only an active lease; the `New proxy` and `Browse` entries ask you to pick a concrete profile first.
+In the `/proxy` selector, highlight a profile and press `Shift+T`. The fork sends one minimal request to the OpenCode free-model endpoint through that profile (`POST /api/experimental/proxy/test`, 10 s timeout) and shows `Proxy test F (<profile>, <ms> ms) · <total> ms` (quota available), `Proxy test Q (...)` (quota exhausted, warning variant), or `Proxy test failed (<profile>): <reason> · <total> ms`; the dialog stays open. `Default` tests the direct connection. A PXPool entry tests only an active lease; the `New proxy` and `Browse` entries ask you to pick a concrete profile first.
 
-In `Browse PXPool catalog…`, highlight an access and press `Shift+T` (plain letters keep filtering the list). The fork reuses an active lease for that access if one exists; otherwise it enables a probe-only lease, waits for it to become active, probes it through the same endpoint, and releases the probe-only lease afterwards. The result is shown as `Proxy test OK (<access>, <ms> ms)` or `Proxy test failed (<access>): <reason>`, and the catalog stays open.
+After a probe, the profile row shows a colored bold letter in the gutter and a matching label on the right: green `F` (`quota available`), yellow `Q` (`quota exhausted`), red `E` (`error`). Results are stored in the TUI storage `proxy-tests` and persist across dialog openings.
 
-The test target is `https://opencode.ai/inference/openai/v1/chat/completions`; a 429 `FreeUsageLimitError` counts as success because it proves the proxy reached and authenticated against OpenCode.
+In `Browse PXPool catalog…`, highlight an access and press `Shift+T` (plain letters keep filtering the list). The dialog description and action title show the current stage with elapsed seconds: `checking existing leases` → `enabling PXPool access` → `waiting for the tunnel` (capped at 20 s) → `probing OpenCode through the proxy` (capped at 10 s). The fork reuses a session lease for that access if one exists; otherwise it enables a probe-only lease marked `ephemeral: true` (never reused as a session proxy), waits for it to become active, probes it through the same endpoint, and releases the probe-only lease afterwards. On a tunnel timeout the lease is released and the failure is shown; if the enable job is still running, the release is deferred until PXPool finishes creating the instance and then disables it. The result is shown as `Proxy test F/Q (<access>, <ms> ms)` or `Proxy test failed (<access>): <reason>`, the same `F`/`Q`/`E` marker appears in the catalog list, and the catalog stays open.
+
+The test target is `https://opencode.ai/inference/openai/v1/chat/completions`; a 2xx response is `verdict: free`, a 429 `FreeUsageLimitError` is `verdict: quota` (the proxy reached and authenticated against OpenCode), and anything else is `verdict: error`.
 
 ### Logs
 
 - `~/.local/share/opencode/log/opencode.log` contains both server entries (`role=server`, for example `Failed to drain Session ...`) and CLI/TUI entries (`role=cli`). Proxy menu and PXPool menu failures are now logged there through the TUI logger instead of being shown only as a toast.
+- Probe profiling: the server logs `proxy test timing` with `resolveMs`, `requestMs`, `totalMs`, and the verdict; the TUI logs `proxy test finished` / `PXPool proxy test finished` with the verdict and timings, and PXPool failures include the stage timings (`leaseLookupMs`, `enableRequestMs`, `tunnelWaitMs`, `probeMs`, `totalMs`).
 - A one-off request error through a local proxy should appear in this file; check the timestamp and the `role` field.
 
 On the home screen (fresh launch or after `/new`), before any message is sent:

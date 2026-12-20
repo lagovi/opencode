@@ -525,14 +525,9 @@ export type WebSearchResult = { url: string; title?: string; content?: string; t
 
 export type ProxyProfile = { id: string; url: string }
 
-export type ProxyTestResult = {
-  profile?: string
-  ok: boolean
-  status?: number
-  latencyMs: number
-  detail?: string
-  error?: string
-}
+export type ProxyTestVerdict = "free" | "quota" | "error"
+
+export type ProxyTestTimings = { resolveMs: number; requestMs: number; totalMs: number }
 
 export type PxpoolConstraints = {
   mixedPort: boolean
@@ -1381,6 +1376,17 @@ export type VcsInfo = { provider?: string; branch: VcsBranch }
 
 export type WebSearchProvider = { id: WebSearchID; name: string }
 
+export type ProxyTestResult = {
+  profile?: string
+  ok: boolean
+  verdict: ProxyTestVerdict
+  status?: number
+  latencyMs: number
+  detail?: string
+  error?: string
+  timings?: ProxyTestTimings
+}
+
 export type PxpoolServer = {
   id: string
   family: string
@@ -1407,6 +1413,8 @@ export type PxpoolLease = {
   accessId: string
   instanceId?: string
   owned: boolean
+  ephemeral?: boolean
+  cancelRequested?: boolean
   status: PxpoolLeaseStatus
   transport?: PxpoolTransport
   httpUrl?: string
@@ -1415,6 +1423,7 @@ export type PxpoolLease = {
   socksPort?: number
   exitIp?: string
   exitIps: Array<string>
+  pendingJobUrl?: string
   error?: string
   sessionIDs: Array<string>
   createdAt: number
@@ -6053,6 +6062,7 @@ export type ExperimentalPxpoolEnableInput = {
   readonly accessId?: string | undefined
   readonly sessionID?: string | undefined
   readonly transport?: ("http" | "socks5") | undefined
+  readonly ephemeral?: boolean | undefined
 }
 
 export type ExperimentalPxpoolEnableOutput = { location: LocationPublicRef; data: PxpoolLease }

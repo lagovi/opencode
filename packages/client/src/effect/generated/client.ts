@@ -2602,6 +2602,7 @@ const EndpointExperimentalPxpoolEnable = (raw: RawClient["server.pxpool"]) => (i
         accessId: input?.["accessId"],
         sessionID: input?.["sessionID"],
         transport: input?.["transport"],
+        ephemeral: input?.["ephemeral"],
       },
     }).pipe(Effect.mapError(mapClientError)),
   )

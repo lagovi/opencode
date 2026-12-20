@@ -481,6 +481,12 @@ export const layer = Layer.effect(
     const releaseLease = (lease: Pxpool.Lease, settings: Settings | undefined) =>
       Effect.gen(function* () {
         if (lease.status === "releasing" || lease.status === "released") return
+        // A lease whose enable job is still running cannot be disabled yet: flag it so runEnable
+        // closes the instance as soon as PXPool finishes creating it.
+        if (lease.status === "starting" && lease.owned) {
+          updateLease({ ...lease, status: "releasing", cancelRequested: true, updatedAt: Date.now() })
+          return
+        }
         updateLease({ ...lease, status: "releasing", updatedAt: Date.now() })
         if (lease.owned && lease.instanceId && settings) {
           yield* Effect.gen(function* () {
@@ -515,11 +521,20 @@ export const layer = Layer.effect(
         void persist()
       })
 
-    const activeLeaseFor = (accessId: string) => {
+    const activeLeaseFor = (accessId: string, ephemeral: boolean) => {
+      let probe: Pxpool.Lease | undefined
       for (const lease of leases.values()) {
-        if (lease.accessId === accessId && (lease.status === "active" || lease.status === "starting")) return lease
+        if (lease.accessId !== accessId) continue
+        if (lease.status !== "active" && lease.status !== "starting") continue
+        // A probe-only lease is never reused as a session proxy; a probe prefers a session lease and
+        // falls back to an existing probe lease only when no session lease exists.
+        if (lease.ephemeral === true) {
+          if (ephemeral) probe ??= lease
+          continue
+        }
+        return lease
       }
-      return undefined
+      return probe
     }
 
     const leaseIdFor = () => `pxl_${crypto.randomUUID().slice(0, 8)}`
@@ -534,7 +549,13 @@ export const layer = Layer.effect(
       const current = () => leases.get(leaseID)
       const markFailed = (error: string) => {
         const lease = current()
-        if (lease) updateLease({ ...lease, status: "failed", error, updatedAt: Date.now() })
+        if (!lease) return
+        if (lease.cancelRequested) {
+          leases.delete(lease.id)
+          void persist()
+          return
+        }
+        updateLease({ ...lease, status: "failed", error, updatedAt: Date.now() })
       }
 
       const attempt = (candidate: string) =>
@@ -604,8 +625,8 @@ export const layer = Layer.effect(
               const exitIp = text(instance?.exit_ip)
               const exitIps = stringArray(instance?.exit_ips)
               const lease = current()
-              if (lease)
-                updateLease({
+              if (lease) {
+                const active = updateLease({
                   ...lease,
                   ...(instanceID === undefined ? {} : { instanceId: instanceID }),
                   owned: instanceID !== undefined,
@@ -617,6 +638,12 @@ export const layer = Layer.effect(
                   exitIps: exitIps.length > 0 ? exitIps : exitIp ? [exitIp] : [],
                   updatedAt: Date.now(),
                 })
+                if (active.cancelRequested) {
+                  // The caller released this lease while the enable job was still running.
+                  yield* releaseLease(active, settings)
+                  return { ok: true as const }
+                }
+              }
               return { ok: true as const }
             }
             if (status === "unknown") {
@@ -685,7 +712,12 @@ export const layer = Layer.effect(
         Effect.catch((error) =>
           Effect.gen(function* () {
             const lease = leases.get(leaseID)
-            if (lease) updateLease({ ...lease, status: "failed", error: error.message, updatedAt: Date.now() })
+            if (lease?.cancelRequested) {
+              leases.delete(leaseID)
+              void persist()
+            } else if (lease) {
+              updateLease({ ...lease, status: "failed", error: error.message, updatedAt: Date.now() })
+            }
             yield* Effect.logWarning("PXPool enable failed", { leaseID, accessId, error: error.message })
           }),
         ),
@@ -746,7 +778,7 @@ export const layer = Layer.effect(
         if (!accessId) return yield* Effect.fail(fail("PXPool access id is required", "invalid"))
         if (!/^[a-z0-9_-]+:.+$/i.test(accessId))
           return yield* Effect.fail(fail("PXPool access id must look like family:selector", "invalid"))
-        const existing = activeLeaseFor(accessId)
+        const existing = activeLeaseFor(accessId, input.ephemeral === true)
         if (existing) {
           if (input.sessionID && !existing.sessionIDs.includes(input.sessionID)) {
             return updateLease({
@@ -763,6 +795,7 @@ export const layer = Layer.effect(
           profileId: Pxpool.profileId(accessId),
           accessId,
           owned: true,
+          ...(input.ephemeral ? { ephemeral: true } : {}),
           status: "starting",
           transport: input.transport ?? settings.transport,
           exitIps: [],
@@ -812,7 +845,7 @@ export const layer = Layer.effect(
       yield* ensureLoaded()
       yield* reconcileLeases()
       return [...leases.values()]
-        .filter((lease) => lease.status !== "released")
+        .filter((lease) => lease.status !== "released" && lease.status !== "releasing")
         .sort((left, right) => left.createdAt - right.createdAt)
     })
 

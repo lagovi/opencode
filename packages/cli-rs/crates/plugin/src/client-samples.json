@@ -214,7 +214,7 @@
 "experimental.pxpool.catalog":{"location":{"directory":"s3"},"refresh":"0"},
 "experimental.pxpool.leases":{"location":{"directory":"s3"}},
 "experimental.pxpool.lease":{"leaseID":"s0","location":{"directory":"s3"}},
-"experimental.pxpool.enable":{"location":{"directory":"s3"},"mode":"opencode","accessId":"s0","sessionID":"s0","transport":"http"},
+"experimental.pxpool.enable":{"location":{"directory":"s3"},"mode":"opencode","accessId":"s0","sessionID":"s0","transport":"http","ephemeral":true},
 "experimental.pxpool.release":{"leaseID":"s0","location":{"directory":"s3"}},
 "experimental.usage.limits":{"location":{"directory":"s3"}},
 "experimental.flag.get":{"location":{"directory":"s3"}},

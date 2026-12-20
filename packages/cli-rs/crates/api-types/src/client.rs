@@ -2641,6 +2641,9 @@ pub fn experimental_pxpool_enable(input: &ExperimentalPxpoolEnableInput) -> Call
     if let Some(value) = &input.transport {
         call.field("transport", value);
     }
+    if let Some(value) = &input.ephemeral {
+        call.field("ephemeral", value);
+    }
     call
 }
 
@@ -4038,6 +4041,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 access_id: field(input, "accessId")?,
                 session_id: field(input, "sessionID")?,
                 transport: field(input, "transport")?,
+                ephemeral: field(input, "ephemeral")?,
             })
             .cast())
         })()),

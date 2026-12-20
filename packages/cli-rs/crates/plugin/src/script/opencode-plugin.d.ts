@@ -3142,11 +3142,21 @@ declare module "opencode:plugin" {
   export type ProxyTestResult = {
     profile?: string
     ok: boolean
+    verdict: ProxyTestVerdict
     status?: number
     latencyMs: number
     detail?: string
     error?: string
+    timings?: ProxyTestTimings
   }
+
+  export type ProxyTestTimings = {
+    resolveMs: number
+    requestMs: number
+    totalMs: number
+  }
+
+  export type ProxyTestVerdict = "free" | "quota" | "error"
 
   export type Pty = {
     id: PtyID
@@ -3256,6 +3266,8 @@ declare module "opencode:plugin" {
     accessId: string
     instanceId?: string
     owned: boolean
+    ephemeral?: boolean
+    cancelRequested?: boolean
     status: PxpoolLeaseStatus
     transport?: PxpoolTransport
     httpUrl?: string
@@ -3264,6 +3276,7 @@ declare module "opencode:plugin" {
     socksPort?: number
     exitIp?: string
     exitIps: string[]
+    pendingJobUrl?: string
     error?: string
     sessionIDs: string[]
     createdAt: number
@@ -5544,6 +5557,7 @@ declare module "opencode:plugin" {
           accessId?: string
           sessionID?: string
           transport?: PxpoolTransport
+          ephemeral?: boolean
         }) => Promise<{
           location: LocationPublicRef
           data: PxpoolLease

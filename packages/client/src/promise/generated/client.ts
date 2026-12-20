@@ -2558,6 +2558,7 @@ export function make(options: ClientOptions) {
                 accessId: input?.["accessId"],
                 sessionID: input?.["sessionID"],
                 transport: input?.["transport"],
+                ephemeral: input?.["ephemeral"],
               },
               successStatus: 200,
               declaredStatuses: [400, 401, 404, 409, 503],

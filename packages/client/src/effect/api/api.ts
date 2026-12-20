@@ -3390,10 +3390,12 @@ export type ExperimentalProxyTestOutput = {
   readonly data: {
     readonly profile?: string | undefined
     readonly ok: boolean
+    readonly verdict: "free" | "quota" | "error"
     readonly status?: number | undefined
     readonly latencyMs: number
     readonly detail?: string | undefined
     readonly error?: string | undefined
+    readonly timings?: { readonly resolveMs: number; readonly requestMs: number; readonly totalMs: number } | undefined
   }
 }
 export type ExperimentalProxyTestOperation<E = never> = (
@@ -3440,6 +3442,7 @@ export type ExperimentalPxpoolEnableInput = {
   readonly accessId?: string | undefined
   readonly sessionID?: string | undefined
   readonly transport?: Pxpool.Transport | undefined
+  readonly ephemeral?: boolean | undefined
 }
 export type ExperimentalPxpoolEnableOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Lease }
 export type ExperimentalPxpoolEnableOperation<E = never> = (
