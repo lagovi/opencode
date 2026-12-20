@@ -6,7 +6,7 @@ Append significant decisions in reverse chronological order. Include verified co
 
 **Date:** 2026-12-21
 
-**Status:** Implemented and verified by unit/API/TUI tests and live probes; installed binary not rebuilt yet
+**Status:** Implemented and verified by unit/API/TUI tests, live probes, and the rebuilt installed binary
 
 **Source:** User asked (1) whether errors are logged after a one-off failure through a local proxy, (2) for a `t` shortcut in the `/proxy` menu that sends a test message through the selected proxy without leaving the menu, and (3) why PXPool returned `PXPool enable failed (operation_failed): review current instances and close preserved non-active state before retry`
 
@@ -16,7 +16,7 @@ Append significant decisions in reverse chronological order. Include verified co
 - **PXPool selection fix:** `ensureLease` now excludes only failed leases, passes active/starting leases and live instances as `preferred`, and ranks candidates (preferred first, then PASS/OpenCode OK/fraud/latency). `runEnable` tries up to `MAX_ACCESS_ATTEMPTS = 3` candidates: on `operation_failed`/`operation_timeout` it advances to the next candidate, on a 400 port conflict it retries with the next port pair, and it logs each failed attempt and the final failure. Failed enable still releases the lease and returns the sanitized error.
 - Verified: typecheck in `packages/core` (2,272 files) and `packages/server` (1,797 files); `packages/protocol/test/experimental-identifiers.test.ts`; `packages/core/test/session-pxpool.test.ts` (9 tests, including active-lease reuse and fallback on failed enable), `session-proxy.test.ts` (probe OK and unreachable), `session-model-request-proxy.test.ts`; `packages/server/test/proxy.test.ts` and `pxpool.test.ts`; `packages/tui/test/session-proxy.test.tsx` (8 tests, including `t` keeping the dialog open). Live probe through the four configured profiles returned `ok: true` for `psiphon-http` (539 ms), `psiphon-socks5` (346 ms), `proton-http` (1532 ms), and `proton-socks5` (1348 ms), each with HTTP 429 `FreeUsageLimitError`.
 
-**Consequences:** Users can verify a proxy from the menu in one keypress and failures are now persisted in the log. PXPool flows reuse a healthy existing lease instead of starting a fragile tunnel, and survive a single failed access enable. The installed `opencodefork` binary has not been rebuilt with these changes yet; `./install-fork` is required before testing interactively.
+**Consequences:** Users can verify a proxy from the menu in one keypress and failures are now persisted in the log. PXPool flows reuse a healthy existing lease instead of starting a fragile tunnel, and survive a single failed access enable. `./install-fork` rebuilt and reinstalled `opencodefork` (`2.5.1-fork.202612202116`) and restarted the service; `POST /api/experimental/proxy/test` on the live service returned `ok: true` for `psiphon-http` (HTTP 429 `FreeUsageLimitError`, 6.4 s). Interactive use of `t` in the installed TUI has not been walked through by hand yet.
 
 ## D-017 — Implement PXPool integration Phase 1 and add an OpenCode-checked proxy menu item
 
