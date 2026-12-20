@@ -6,7 +6,7 @@ Append significant decisions in reverse chronological order. Include verified co
 
 **Date:** 2026-12-21
 
-**Status:** Implemented and verified by unit/API/TUI tests and package typechecks; installed binary not rebuilt yet
+**Status:** Implemented and verified by unit/API/TUI tests and package typechecks; installed binary rebuilt (`2.5.1-fork.202612202355`)
 
 **Source:** User saw a long-hanging `testing` label in `Browse PXPool catalog…`, the probe ended with an unrecorded error, and asked for (1) a short stage description instead of `testing`, (2) probe profiling, (3) reasonably fast probes, (4) finding the error in the logs, (5) a colored letter marker after each probe, and (6) statuses for error, quota exhausted, and quota available
 
@@ -16,7 +16,7 @@ Append significant decisions in reverse chronological order. Include verified co
 - **Markers and status labels:** new `packages/tui/src/component/proxy-test-state.tsx` persists the last result per profile/access in TUI storage `proxy-tests` (`{ results: Record<string, ProxyTestState> }`) and renders a colored bold letter in the `DialogSelect` gutter: `F` green (`quota available`), `Q` yellow (`quota exhausted`), `E` red (`error`), with the matching footer label and color. Toasts are `Proxy test F/Q/E (<label>, <ms> ms) · <total> ms` (quota uses the warning variant) or `Proxy test failed (<label>): <reason> · <total> ms`.
 - Verified: `packages/core`, `packages/server`, `packages/tui` typechecks passed; `packages/core/test/session-pxpool.test.ts` (11 tests, including ephemeral-lease separation and deferred release of a starting lease), `packages/core/test/session-proxy.test.ts` (7 tests, including `free`/`quota`/`error` verdicts and timings), `packages/core/test/session-model-request-proxy.test.ts` (4 tests), `packages/server/test/proxy.test.ts` + `pxpool.test.ts` (6 tests), and `packages/tui/test/session-proxy.test.tsx` (9 tests, including F/Q/E toasts) all pass.
 
-**Consequences:** A catalog probe now fails fast (≤ 20 s tunnel wait + ≤ 10 s probe) instead of hanging for the 90 s PXPool tunnel timeout, and shows what it is doing and how long each stage took. Probe-only leases cannot leak into session proxy selection and are disabled once an in-flight enable finishes. Verdict markers persist across dialog openings. The installed `opencodefork` binary has not been rebuilt with these changes yet.
+**Consequences:** A catalog probe now fails fast (≤ 20 s tunnel wait + ≤ 10 s probe) instead of hanging for the 90 s PXPool tunnel timeout, and shows what it is doing and how long each stage took. Probe-only leases cannot leak into session proxy selection and are disabled once an in-flight enable finishes. Verdict markers persist across dialog openings. `./install-fork` rebuilt and reinstalled `opencodefork` (`2.5.1-fork.202612202355`) and restarted the service; the live service answered `POST /api/experimental/proxy/test` for `psiphon-http` with `ok: true, verdict: "quota"`, `latencyMs: 6116`, `timings: { resolveMs: 70, requestMs: 6046, totalMs: 6124 }`. Interactive use of the stage line and markers in the installed TUI has not been walked through by hand yet.
 
 ## D-019 — Move the proxy probe to Shift+T and support it in the PXPool catalog
 
