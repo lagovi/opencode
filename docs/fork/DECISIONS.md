@@ -2,6 +2,22 @@
 
 Append significant decisions in reverse chronological order. Include verified context, alternatives when relevant, and consequences. Do not record hypotheses as decisions.
 
+## D-016 — Integrate PXPool LAN API as dynamic per-session proxy accesses
+
+**Date:** 2026-12-20
+
+**Status:** Design proposed; implementation not started
+
+**Source:** User request to integrate the fork with the PXPool LAN API v1 (`http://192.168.1.55:8765`)
+
+- PXPool exposes a catalog of proxy accesses (`GET /api/v1/servers`) and creates temporary local HTTP/SOCKS5 instances through asynchronous jobs (`POST /api/v1/servers/<family>/<selector>/enable`, polled via `GET /api/v1/jobs/<id>`; disable via `POST /api/v1/instances/<id>/disable`). It requires a bearer token (`~/.config/pxpool/web-token` on the server, `0600`) and is LAN-only.
+- Verified live: the API rejects missing tokens with 401; the catalog has 527 entries (psiphon 428, vpngate 82, lantern 10, proton 5, cloudflare 1, warp 1) with 10 PASS and 7 PASS + opencode OK; three alive instances exist (two Proton, one Cloudflare). Existing instance ports `19012/19013` work from this machine through `curl` and through the fork's pinned Undici `ProxyAgent`/`fetch` for both `http://` and `socks5://`; Undici sends hostnames as SOCKS5 domain addresses (remote DNS). The local token file is absent, so client-side token provisioning is required.
+- Architecture choice: keep the existing `opencode-fork.proxyProfile` metadata key and add a reserved `pxpool:<family>:<selector>` namespace. Core gets a fork-owned `SessionPxpool` service that owns the PXPool token, catalog cache, port allocation, single-flight enable jobs, a persistent lease registry with ownership flags, and release/reconciliation. `SessionProxy.resolve` dispatches `pxpool:` ids to active leases and fails closed when no lease is active. Static `opencode-fork.json` profiles remain unchanged.
+- Only instances created by the fork (`owned: true`) are disabled on release; alive instances created by others are reused without disabling. Proton's shared `tun0`, Lantern's mixed port, automatic selection, and capacity limits are handled explicitly.
+- TUI extends `/proxy` with a PXPool catalog dialog, lease progress polling, metadata/pending selection updates, and release. Protocol/Server get fork-owned experimental catalog/lease endpoints; clients are regenerated with the standard generator.
+
+**Consequences:** Enabling a PXPool access is explicit in `/proxy` rather than lazy inside model requests, because jobs can take up to 900 seconds and serialize on the PXPool worker. Dynamic ports never mutate `opencode-fork.json`; they live in a separate `0600` lease state file. Full design, alternatives, phases, test plan, and security notes are in `docs/fork/PXPOOL_INTEGRATION.md`. Open assumptions: token provisioning path, bounded port-conflict retry, and lease refcount grace policy.
+
 ## D-015 — Select a proxy before a session exists
 
 **Date:** 2026-12-19

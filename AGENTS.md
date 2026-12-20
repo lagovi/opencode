@@ -5,7 +5,7 @@ This repository is `lagovi/opencode`, forked from `anomalyco/opencode`. The defa
 Working agreement for every session:
 
 - Think and write documentation in English; communicate with the user in Russian.
-- Start here in a fresh session, then read the evergreen [backlog](docs/fork/BACKLOG.md), the [decision log](docs/fork/DECISIONS.md), and the [running/installation guide](docs/fork/RUNNING.md). Read the current [session proxy design](docs/fork/SESSION_PROXY.md), [session identity notes](docs/fork/SESSION_IDENTITY.md), and [session usage](docs/fork/SESSION_USAGE.md) when working on those features.
+- Start here in a fresh session, then read the evergreen [backlog](docs/fork/BACKLOG.md), the [decision log](docs/fork/DECISIONS.md), and the [running/installation guide](docs/fork/RUNNING.md). Read the current [session proxy design](docs/fork/SESSION_PROXY.md), [PXPool integration design](docs/fork/PXPOOL_INTEGRATION.md), [session identity notes](docs/fork/SESSION_IDENTITY.md), and [session usage](docs/fork/SESSION_USAGE.md) when working on those features.
 - Update the relevant fork documentation after each completed work phase. Keep the backlog current and record significant decisions with their context and consequences.
 - Separate verified facts, user-provided information, and hypotheses in all design and investigation documents.
 - Treat `AGENTS.md` and `docs/fork/BACKLOG.md` as evergreen documents. Keep this section concise and link details instead of duplicating them.
