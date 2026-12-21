@@ -4,6 +4,7 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Now
 
+- Rebuild `opencodefork` with D-023 (local 03:00 `quota` reset) and live-check it once the gateway free quota resets: walk through `/proxy` → `Shift+T` and `Browse PXPool catalog…` → `Shift+T` and confirm `Q` turns into `F` after 03:00 local, and that three PXPool accesses return `verdict: free` through `POST /api/experimental/pxpool/probes`.
 - Walk through the installed TUI (`2.5.1-fork.202612210601`) for D-022: `Browse PXPool catalog…` shows only verified accesses and `Ctrl+O` reveals all; selecting an access probes it and applies only on success; a failed probe releases its lease and hides the access for 6 hours.
 - Walk through the installed TUI: `/proxy` → `Shift+T` and `Browse PXPool catalog…` → `Shift+T`; confirm stage text, `F`/`Q`/`E` markers, bounded 20 s tunnel wait, `proxy test timing` log lines with `sessionID`/`model`, and that no `Proxy probe` session remains in the session list.
 - Verify live proxy transport through a local HTTP/HTTPS/SOCKS5 fixture under Bun and Node, including CONNECT/TLS and streaming.
