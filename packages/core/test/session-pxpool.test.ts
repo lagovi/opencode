@@ -522,6 +522,33 @@ it.live("defers releasing a starting lease until the enable job finishes", () =>
   }).pipe(Effect.scoped),
 )
 
+it.live("keeps the ports of a releasing lease reserved for the next enable", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-ports-")).path
+    const state = defaultServer()
+    let hold = true
+    state.holdEnable = () => hold
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const first = yield* pxpool.enable({ accessId: "psiphon:1.2.3.4", ephemeral: true })
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (state.requests.some((request) => request.path.endsWith("/enable"))) break
+      yield* Effect.sleep("10 millis")
+    }
+    // The probe lease is released while its enable job is still running and its ports are still taken.
+    yield* pxpool.release({ leaseID: first.id })
+    yield* pxpool.enable({ accessId: "lantern:auto", ephemeral: true })
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (state.requests.filter((request) => request.path.endsWith("/enable")).length >= 2) break
+      yield* Effect.sleep("10 millis")
+    }
+    const enables = state.requests.filter((request) => request.path.endsWith("/enable"))
+    expect(enables.map((request) => request.body)).toEqual([{ port: 19100, socks_port: 19101 }, { port: 19102 }])
+    hold = false
+  }).pipe(Effect.scoped),
+)
+
 it.live("falls back to the next OpenCode-checked access when the first enable fails", () =>
   Effect.gen(function* () {
     const directory = (yield* tmpdirScoped("opencode-pxpool-fallback-")).path

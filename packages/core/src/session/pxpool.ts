@@ -323,9 +323,11 @@ export const layer = Layer.effect(
             const decoded = await Effect.runPromise(decodeLeases(raw).pipe(Effect.orElseSucceed(() => [])))
             for (const lease of decoded) {
               if (lease.status === "released") continue
-              // A lease left "starting" by a previous process can never complete; mark it failed.
+              // A lease left "starting" or "releasing" by a previous process can never complete; mark it failed.
               const restored =
-                lease.status === "starting" ? { ...lease, status: "failed" as const, error: "interrupted" } : lease
+                lease.status === "starting" || lease.status === "releasing"
+                  ? { ...lease, status: "failed" as const, error: "interrupted" }
+                  : lease
               leases.set(restored.id, restored)
             }
           } catch {
@@ -450,7 +452,8 @@ export const layer = Layer.effect(
         if (instance.socksPort !== undefined) used.add(instance.socksPort)
       }
       for (const lease of leases.values()) {
-        if (lease.status !== "active" && lease.status !== "starting") continue
+        // A releasing lease may still own an in-flight enable job whose instance will appear on its port.
+        if (lease.status === "failed" || lease.status === "released") continue
         if (lease.httpPort !== undefined) used.add(lease.httpPort)
         if (lease.socksPort !== undefined) used.add(lease.socksPort)
       }
@@ -599,6 +602,10 @@ export const layer = Layer.effect(
             if (!ports) break
             used.add(ports.httpPort)
             used.add(ports.socksPort)
+            // Reserve the port on the lease before the request so a concurrent enable cannot pick it too.
+            const reserved = current()
+            if (reserved)
+              updateLease({ ...reserved, httpPort: ports.httpPort, socksPort: ports.socksPort, updatedAt: Date.now() })
             const body = mixed ? { port: ports.httpPort } : { port: ports.httpPort, socks_port: ports.socksPort }
             const pathname = `/api/v1/servers/${encodeURIComponent(family)}/${encodeURIComponent(selector)}/enable`
             const response = yield* requestJson(settings, "POST", pathname, body)
@@ -610,9 +617,6 @@ export const layer = Layer.effect(
             const job = record(record(response.body)?.job)
             const jobUrl = text(job?.url) ?? text(record(response.body)?.job_url)
             if (!jobUrl) return failed("PXPool did not return a job", false)
-            const started = current()
-            if (started)
-              updateLease({ ...started, httpPort: ports.httpPort, socksPort: ports.socksPort, updatedAt: Date.now() })
             const finished = yield* waitJob(settings, jobUrl, JOB_TIMEOUT_MS)
             if (!finished) return failed("PXPool enable timed out", true)
             const status = text(finished.status)
