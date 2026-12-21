@@ -4,7 +4,7 @@ Evergreen plan for `lagovi/opencode`. Reorder and rewrite this file as work comp
 
 ## Now
 
-- Rebuild the installed binary with the native headless-session probe (D-021) and the PXPool port-reservation fix, then walk through the installed TUI: `/proxy` → `Shift+T` and `Browse PXPool catalog…` → `Shift+T`; confirm stage text, `F`/`Q`/`E` markers, bounded 20 s tunnel wait, `proxy test timing` log lines with `sessionID`/`model`, and that no `Proxy probe` session remains in the session list.
+- Rebuild the installed binary with the PXPool port-reservation fix (the installed `2.5.1-fork.202612210450` already includes the native probe and the port fix) and walk through the installed TUI: `/proxy` → `Shift+T` and `Browse PXPool catalog…` → `Shift+T`; confirm stage text, `F`/`Q`/`E` markers, bounded 20 s tunnel wait, `proxy test timing` log lines with `sessionID`/`model`, and that no `Proxy probe` session remains in the session list.
 - Verify live proxy transport through a local HTTP/HTTPS/SOCKS5 fixture under Bun and Node, including CONNECT/TLS and streaming.
 - Exercise all four supplied Psiphon and Proton profiles and record measured reachability, egress, and DNS behavior. (Live probe through the OpenCode free-model endpoint already returns `ok: true` for all four; egress/DNS measurements are still pending.)
 - Verify primary, retry, compaction, title, generate, and provider-origin media requests through a proxy, and concurrent isolation between sessions with different proxies and a direct session.
