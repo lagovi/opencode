@@ -16,7 +16,7 @@ import { DEFAULT_PROXY, selectProxyProfile } from "./session-proxy"
 const LEASE_POLL_MS = 750
 /** A probe must stay fast: it never waits for a PXPool tunnel longer than this. */
 const PROBE_ENABLE_TIMEOUT_MS = 20_000
-const PROBE_TIMEOUT_MS = 10_000
+const PROBE_TIMEOUT_MS = 20_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 

@@ -1,4 +1,5 @@
 import { SessionProxy } from "@opencode/core/session/proxy"
+import { ProxyProbe } from "@opencode/core/session/proxy-probe"
 import { InvalidRequestError, ServiceUnavailableError } from "@opencode/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
@@ -24,10 +25,10 @@ export const ProxyHandler = HttpApiBuilder.group(Api, "server.proxy", (handlers)
       .handle(
         "proxy.test",
         Effect.fn("server.proxy.test")(function* (ctx) {
-          const proxy = yield* SessionProxy.Service
+          const probe = yield* ProxyProbe.Service
           return yield* response(
-            proxy
-              .test(ctx.payload.profile)
+            probe
+              .probe(ctx.payload.profile)
               .pipe(
                 Effect.mapError((error) =>
                   error.message.includes("is not configured") || error.message.includes("is not enabled")
