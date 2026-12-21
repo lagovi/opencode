@@ -19,11 +19,11 @@ import { SessionProxy } from "./proxy.js"
 const PREFERRED_FREE = ["big-pickle", "deepseek-v4.1-flash-free", "muse-spark-1.3-contributor-free"]
 
 /** Waiting for a cold Location's plugins and its model catalog must finish within this budget. */
-export const PROBE_ACTIVATION_TIMEOUT_MS = 5_000
+export const PROBE_ACTIVATION_TIMEOUT_MS = 10_000
 /** One native model request must finish within this budget. */
 export const PROBE_REQUEST_TIMEOUT_MS = 10_000
 /** Temporary session setup, model resolution, request preparation, and the request together. */
-export const PROBE_TIMEOUT_MS = 12_000
+export const PROBE_TIMEOUT_MS = 15_000
 
 export interface Interface {
   /**
