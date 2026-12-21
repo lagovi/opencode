@@ -404,6 +404,34 @@ it.live("maps PXPool HTTP errors to typed failures without leaking the token", (
   }).pipe(Effect.scoped),
 )
 
+it.live("treats a quota verdict as available again after its local 03:00 reset", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-quota-reset-")).path
+    const state = defaultServer()
+    const layer = yield* prepare(state, directory)
+    const now = Date.now()
+    yield* Effect.promise(async () => {
+      await fs.mkdir(path.join(directory, "state"), { recursive: true })
+      await fs.writeFile(
+        path.join(directory, "state", SessionPxpool.HEALTH_FILE),
+        JSON.stringify({
+          "psiphon:1.2.3.4": { verdict: "quota", at: now - 3_600_000, quotaResetAt: now - 1_000 },
+          "lantern:auto": { verdict: "quota", at: now - 3_600_000, quotaResetAt: now + 3_600_000 },
+        }),
+      )
+    })
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    const catalog = yield* pxpool.catalog()
+    const expired = catalog.servers.find((server) => server.id === "psiphon:1.2.3.4")
+    const active = catalog.servers.find((server) => server.id === "lantern:auto")
+    expect(expired?.probeVerdict).toBe("free")
+    expect(expired?.verified).toBe(true)
+    expect(active?.probeVerdict).toBe("quota")
+    expect(active?.verified).toBe(true)
+  }).pipe(Effect.scoped),
+)
+
 it.live("hides an access after a failed probe and prefers one whose local probe succeeded", () =>
   Effect.gen(function* () {
     const directory = (yield* tmpdirScoped("opencode-pxpool-probe-health-")).path

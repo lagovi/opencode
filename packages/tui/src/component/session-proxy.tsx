@@ -1,5 +1,6 @@
 import type { OpenCodeClient, SessionInfo } from "@opencode/client"
 import type { Context } from "@opencode/plugin/tui/context"
+import { ProxyQuota } from "@opencode/core/session/proxy-quota"
 import { createEffect, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
@@ -10,7 +11,13 @@ import { DIALOG_LIST_INSET, DialogHeader, DialogLayout, useDialog } from "../ui/
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
-import { PROXY_TEST_MARKERS, proxyTestColor, proxyTestMarker, useProxyTests } from "./proxy-test-state"
+import {
+  PROXY_TEST_MARKERS,
+  proxyTestFooterColor,
+  proxyTestLabel,
+  proxyTestMarker,
+  useProxyTests,
+} from "./proxy-test-state"
 import { DialogPxpoolCatalog, DialogPxpoolLease, PXPOOL_BROWSE, PXPOOL_NEW, isPxpoolProfile } from "./session-pxpool"
 
 /** Session metadata key that stores the selected proxy profile identifier. */
@@ -187,8 +194,8 @@ export function DialogProxy(props: {
         description: profile.url,
         current: active === profile.id,
         gutter: proxyTestMarker(theme, result),
-        footer: result ? PROXY_TEST_MARKERS[result.verdict].label : undefined,
-        footerColor: result ? proxyTestColor(theme, result.verdict) : undefined,
+        footer: proxyTestLabel(result),
+        footerColor: proxyTestFooterColor(theme, result),
       })
     }
     entries.push(
@@ -252,8 +259,13 @@ export function DialogProxy(props: {
     const label = profile ?? DEFAULT_PROXY
     const started = Date.now()
     const record = (verdict: "free" | "quota" | "error") => {
+      const at = Date.now()
       void updateTests((draft) => {
-        draft.results[label] = { verdict, at: Date.now() }
+        draft.results[label] = {
+          verdict,
+          at,
+          ...(verdict === "quota" ? { quotaResetAt: ProxyQuota.nextResetAt(at) } : {}),
+        }
       })
     }
     setTesting({ value, stage: "probing OpenCode through the proxy", started })

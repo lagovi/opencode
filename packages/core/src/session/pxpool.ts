@@ -10,6 +10,7 @@ import { Global } from "@opencode/util/global"
 import { Pxpool } from "@opencode/schema/pxpool"
 import { Bus } from "../bus.js"
 import { SessionEvent } from "./event.js"
+import { ProxyQuota } from "./proxy-quota.js"
 
 /** Fork-owned configuration file shared with static proxy profiles. */
 export const CONFIG_FILE = "opencode-fork.json"
@@ -38,10 +39,23 @@ export const HEALTH_FILE = "opencode-fork-pxpool-health.json"
 const HealthRecord = Schema.Struct({
   verdict: Schema.Literals(["free", "quota", "error"]),
   at: Schema.Finite,
+  /** Local time at which a `quota` verdict stops applying; derived from `at` when absent. */
+  quotaResetAt: Schema.optional(Schema.Finite),
   error: Schema.optional(Schema.String),
 })
 type HealthRecord = typeof HealthRecord.Type
 const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, HealthRecord)))
+
+/** Applies the local 03:00 quota reset to a stored probe record. */
+const effectiveProbe = (probe: HealthRecord, now: number): HealthRecord => {
+  if (probe.verdict !== "quota") return probe
+  const quotaResetAt = probe.quotaResetAt ?? ProxyQuota.nextResetAt(probe.at)
+  return {
+    ...probe,
+    quotaResetAt,
+    verdict: ProxyQuota.effectiveVerdict(probe.verdict, { at: probe.at, quotaResetAt }, now),
+  }
+}
 
 export type ErrorCode = "invalid" | "conflict" | "unavailable" | "not_found"
 
@@ -805,12 +819,14 @@ export const layer = Layer.effect(
       const now = Date.now()
       const candidates = catalog.servers.filter((server) => {
         if (!server.canEnable || server.opencodeVerdict !== "OK" || exclude.has(server.id)) return false
-        const probe = health.get(server.id)
+        const stored = health.get(server.id)
+        const probe = stored === undefined ? undefined : effectiveProbe(stored, now)
         if (probe !== undefined && probe.verdict === "error" && now - probe.at <= DEAD_TTL_MS) return false
         return true
       })
       const rank = (server: Pxpool.Server) => {
-        const probe = health.get(server.id)
+        const stored = health.get(server.id)
+        const probe = stored === undefined ? undefined : effectiveProbe(stored, now)
         const probedOk = probe !== undefined && probe.verdict !== "error" && now - probe.at <= PROBE_TRUST_MS
         const live =
           preferred.has(server.id) ||
@@ -918,7 +934,8 @@ export const layer = Layer.effect(
       const now = Date.now()
       const live = (server: Pxpool.Server) => server.instances.some((instance) => instance.alive)
       const servers = base.servers.map((server) => {
-        const probe = health.get(server.id)
+        const stored = health.get(server.id)
+        const probe = stored === undefined ? undefined : effectiveProbe(stored, now)
         const probedOk = probe !== undefined && probe.verdict !== "error" && now - probe.at <= PROBE_TRUST_MS
         const probedDead = probe !== undefined && probe.verdict === "error" && now - probe.at <= DEAD_TTL_MS
         const alive = live(server)
@@ -943,9 +960,11 @@ export const layer = Layer.effect(
 
     const recordProbe: Interface["recordProbe"] = Effect.fn("SessionPxpool.recordProbe")(function* (accessId, result) {
       yield* ensureLoaded()
+      const at = Date.now()
       health.set(accessId, {
         verdict: result.verdict,
-        at: Date.now(),
+        at,
+        ...(result.verdict === "quota" ? { quotaResetAt: ProxyQuota.nextResetAt(at) } : {}),
         ...(result.error === undefined ? {} : { error: sanitize(result.error) }),
       })
       void persistHealth()

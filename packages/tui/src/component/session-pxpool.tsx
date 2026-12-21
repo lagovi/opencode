@@ -1,4 +1,5 @@
 import type { PxpoolLease, PxpoolServer, ProxyTestResult, ProxyTestVerdict } from "@opencode/client"
+import { ProxyQuota } from "@opencode/core/session/proxy-quota"
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
@@ -10,7 +11,13 @@ import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
 import { Spinner } from "./spinner"
-import { PROXY_TEST_MARKERS, proxyTestColor, proxyTestMarker, useProxyTests } from "./proxy-test-state"
+import {
+  PROXY_TEST_MARKERS,
+  proxyTestFooterColor,
+  proxyTestLabel,
+  proxyTestMarker,
+  useProxyTests,
+} from "./proxy-test-state"
 import { DEFAULT_PROXY, selectProxyProfile } from "./session-proxy"
 
 const LEASE_POLL_MS = 750
@@ -276,12 +283,14 @@ export function DialogPxpoolCatalog(props: {
       })
   })
   const record = (accessId: string, verdict: ProxyTestVerdict, result?: ProxyTestResult) => {
+    const at = Date.now()
     void updateTests((draft) => {
       draft.results[accessId] = {
         verdict,
         ...(result?.latencyMs === undefined ? {} : { latencyMs: result.latencyMs }),
         ...(result?.detail === undefined ? {} : { detail: result.detail }),
-        at: Date.now(),
+        at,
+        ...(verdict === "quota" ? { quotaResetAt: ProxyQuota.nextResetAt(at) } : {}),
       }
     })
   }
@@ -294,8 +303,8 @@ export function DialogPxpoolCatalog(props: {
       category: server.family,
       current: false,
       gutter: proxyTestMarker(theme, tests.results[server.id]),
-      footer: tests.results[server.id] ? PROXY_TEST_MARKERS[tests.results[server.id].verdict].label : undefined,
-      footerColor: tests.results[server.id] ? proxyTestColor(theme, tests.results[server.id].verdict) : undefined,
+      footer: proxyTestLabel(tests.results[server.id]),
+      footerColor: proxyTestFooterColor(theme, tests.results[server.id]),
     }))
   const warnings = () => {
     const value = catalog()
