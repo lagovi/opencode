@@ -257,8 +257,15 @@ export function DialogProxy(props: {
       })
     }
     setTesting({ value, stage: "probing OpenCode through the proxy", started })
-    void client.api.experimental.proxy
-      .test({ location: { directory: directory() }, profile })
+    const request =
+      profile && isPxpoolProfile(profile)
+        ? client.api.experimental.pxpool.probe({
+            location: { directory: directory() },
+            accessId: profile.slice("pxpool:".length),
+            profile,
+          })
+        : client.api.experimental.proxy.test({ location: { directory: directory() }, profile })
+    void request
       .then((response) => {
         const result = response.data
         const total = Date.now() - started

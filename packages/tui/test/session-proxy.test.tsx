@@ -292,6 +292,7 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
   const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
   const patches: Array<Record<string, unknown>> = []
   const enables: Array<Record<string, unknown>> = []
+  const probes: Array<Record<string, unknown>> = []
   let leasePolls = 0
   const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
   const lease = (status: "starting" | "active") => ({
@@ -344,6 +345,13 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
         leasePolls += 1
         return json({ location, data: lease(leasePolls > 1 ? "active" : "starting") })
       }
+      if (url.pathname === "/api/experimental/pxpool/probes" && request.method === "POST") {
+        probes.push((await request.json()) as Record<string, unknown>)
+        return json({
+          location,
+          data: { profile: "pxpool:psiphon:1.2.3.4", ok: true, verdict: "free", status: 200, latencyMs: 42 },
+        })
+      }
       return undefined
     },
   })
@@ -362,9 +370,81 @@ test("/proxy offers a new PXPool proxy that passes the OpenCode check and applie
   setup.mockInput.pressEnter()
   await setup.waitForFrame((frame) => frame.includes("Proxy set to pxpool:psiphon:1.2.3.4"), { maxPasses: 200 })
   expect(enables).toEqual([{ mode: "opencode", sessionID: session.id, transport: "http" }])
+  expect(probes).toEqual([{ accessId: "psiphon:1.2.3.4", profile: "pxpool:psiphon:1.2.3.4" }])
   expect(patches).toEqual([
     { metadata: { "fork.owner": "user", "opencode-fork.proxyProfile": "pxpool:psiphon:1.2.3.4" } },
   ])
+})
+
+test("/proxy refuses a PXPool access whose OpenCode probe fails and releases its lease", async () => {
+  const metadata: NonNullable<SessionInfo["metadata"]> = { "fork.owner": "user" }
+  const patches: Array<Record<string, unknown>> = []
+  const released: string[] = []
+  let leasePolls = 0
+  const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+  const lease = (status: "starting" | "active") => ({
+    id: "pxl_dead",
+    profileId: "pxpool:psiphon:1.2.3.4",
+    accessId: "psiphon:1.2.3.4",
+    ...(status === "active" ? { instanceId: "s-pxpool-1" } : {}),
+    owned: true,
+    status,
+    transport: "http",
+    exitIps: [],
+    sessionIDs: [session.id],
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  await using setup = await createAppFixture({
+    width: 110,
+    height: 34,
+    args: { sessionID: session.id },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/session") return json({ data: [{ ...session, metadata }], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) {
+        if (request.method === "PATCH") {
+          patches.push((await request.json()) as Record<string, unknown>)
+          return new Response(null, { status: 204 })
+        }
+        return json({ data: { ...session, metadata } })
+      }
+      if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
+      if (url.pathname === "/api/experimental/proxy") return json({ location, data: profiles })
+      if (url.pathname === "/api/experimental/pxpool/leases" && request.method === "GET")
+        return json({ location, data: [] })
+      if (url.pathname === "/api/experimental/pxpool/leases" && request.method === "POST")
+        return json({ location, data: lease("starting") })
+      if (url.pathname === "/api/experimental/pxpool/leases/pxl_dead") {
+        leasePolls += 1
+        return json({ location, data: lease(leasePolls > 1 ? "active" : "starting") })
+      }
+      if (url.pathname === "/api/experimental/pxpool/leases/pxl_dead/release" && request.method === "POST") {
+        released.push(url.pathname)
+        return json({ location, data: { ...lease("active"), status: "released" } })
+      }
+      if (url.pathname === "/api/experimental/pxpool/probes" && request.method === "POST")
+        return json({
+          location,
+          data: { profile: "pxpool:psiphon:1.2.3.4", ok: false, verdict: "error", latencyMs: 3000, error: "timeout" },
+        })
+      return undefined
+    },
+  })
+
+  await setup.waitForFrame((frame) => frame.includes("Proxy select"))
+  await setup.mockInput.typeText("/proxy")
+  setup.mockInput.pressEscape()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(
+    (frame) => frame.includes("Select proxy") && frame.includes("Default") && frame.includes("psiphon-http"),
+  )
+  for (const _ of [1, 2, 3]) setup.mockInput.pressArrow("down")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Failed to enable PXPool proxy"), { maxPasses: 200 })
+  await setup.waitForFrame(() => released.length === 1, { maxPasses: 200 })
+  expect(released).toEqual(["/api/experimental/pxpool/leases/pxl_dead/release"])
+  expect(patches).toEqual([])
 })
 
 test("/proxy tests the highlighted profile with Shift+T without closing the dialog", async () => {
@@ -488,6 +568,7 @@ test("PXPool catalog tests the highlighted access with Shift+T and releases a pr
                 opencodeVerdict: "OK",
                 canEnable: true,
                 canCheck: true,
+                verified: true,
                 instances: [],
               },
             ],
@@ -500,7 +581,7 @@ test("PXPool catalog tests the highlighted access with Shift+T and releases a pr
         released.push(url.pathname)
         return json({ location, data: { ...lease, status: "released" } })
       }
-      if (url.pathname === "/api/experimental/proxy/test" && request.method === "POST") {
+      if (url.pathname === "/api/experimental/pxpool/probes" && request.method === "POST") {
         const body = (await request.json()) as Record<string, unknown>
         tested.push(body)
         return json({
@@ -526,8 +607,68 @@ test("PXPool catalog tests the highlighted access with Shift+T and releases a pr
   // Typing letters filters; Shift+T probes the highlighted access without closing the catalog.
   setup.mockInput.pressKey("t", { shift: true })
   await setup.waitForFrame((frame) => frame.includes("Proxy test F (psiphon:5.6.7.8, 42 ms)"), { maxPasses: 200 })
-  expect(tested).toEqual([{ profile: "pxpool:psiphon:5.6.7.8" }])
+  expect(tested).toEqual([{ accessId: "psiphon:5.6.7.8", profile: "pxpool:psiphon:5.6.7.8" }])
   await setup.waitForFrame(() => released.length === 1, { maxPasses: 200 })
   expect(released).toEqual(["/api/experimental/pxpool/leases/pxl_catalog/release"])
   expect(setup.captureCharFrame()).toContain("PXPool catalog")
+})
+
+test("PXPool catalog hides dead accesses until the show-all toggle", async () => {
+  const metadata: NonNullable<SessionInfo["metadata"]> = {}
+  const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+  const server = (id: string, extra: Record<string, unknown>) => ({
+    id,
+    family: "psiphon",
+    channel: "WARP → Psiphon",
+    countryName: "Germany",
+    exitIps: [],
+    canEnable: true,
+    canCheck: true,
+    instances: [],
+    ...extra,
+  })
+  await using setup = await createAppFixture({
+    width: 110,
+    height: 34,
+    args: { sessionID: session.id },
+    fetch: async (url) => {
+      if (url.pathname === "/api/session") return json({ data: [{ ...session, metadata }], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) return json({ data: { ...session, metadata } })
+      if (url.pathname === `/api/session/${session.id}/message`) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [], cursor: {} })
+      if (url.pathname === "/api/experimental/proxy") return json({ location, data: profiles })
+      if (url.pathname === "/api/experimental/pxpool/leases") return json({ location, data: [] })
+      if (url.pathname === "/api/experimental/pxpool/catalog")
+        return json({
+          location,
+          data: {
+            generatedAt: "2026-12-20T00:00:00+00:00",
+            warnings: {},
+            stale: {},
+            servers: [
+              server("psiphon:1.1.1.1", { verified: true, opencodeVerdict: "OK" }),
+              server("psiphon:2.2.2.2", { dead: true, opencodeVerdict: "OK" }),
+              server("psiphon:3.3.3.3", { opencodeVerdict: "OK" }),
+            ],
+          },
+        })
+      return undefined
+    },
+  })
+
+  await setup.waitForFrame((frame) => frame.includes("Proxy select"))
+  await setup.mockInput.typeText("/proxy")
+  setup.mockInput.pressEscape()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(
+    (frame) => frame.includes("Select proxy") && frame.includes("Default") && frame.includes("psiphon-http"),
+  )
+  for (const _ of [1, 2, 3, 4]) setup.mockInput.pressArrow("down")
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("PXPool catalog") && frame.includes("psiphon:1.1.1.1"))
+  const verifiedFrame = setup.captureCharFrame()
+  expect(verifiedFrame).not.toContain("psiphon:2.2.2.2")
+  expect(verifiedFrame).not.toContain("psiphon:3.3.3.3")
+  setup.mockInput.pressKey("o", { ctrl: true })
+  await setup.waitForFrame((frame) => frame.includes("psiphon:2.2.2.2") && frame.includes("psiphon:3.3.3.3"))
 })

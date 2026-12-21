@@ -38,7 +38,17 @@ export const Server = Schema.Struct({
   exitIp: optional(Schema.String),
   exitIps: Schema.Array(Schema.String),
   summaryVerdict: optional(Schema.String),
+  summaryCheckedAt: optional(Schema.String),
   opencodeVerdict: optional(Schema.String),
+  opencodeCheckedAt: optional(Schema.String),
+  /** Last local OpenCode probe result for this access. */
+  probeVerdict: optional(Schema.String),
+  probeAt: optional(Schema.Finite),
+  probeError: optional(Schema.String),
+  /** True when a live instance exists or a recent local probe succeeded. */
+  verified: optional(Schema.Boolean),
+  /** True when a recent local probe or tunnel start failed and no live instance exists. */
+  dead: optional(Schema.Boolean),
   fraudScore: optional(Schema.Finite),
   latencyMs: optional(Schema.Finite),
   state: optional(Schema.String),
@@ -94,6 +104,8 @@ export const EnableInput = Schema.Struct({
   sessionID: optional(Schema.String),
   transport: optional(Transport),
   ephemeral: optional(Schema.Boolean),
+  /** Access ids the caller already found dead; `mode: "opencode"` skips them. */
+  exclude: optional(Schema.Array(Schema.String)),
 }).annotate({ identifier: "Pxpool.EnableInput" })
 export type EnableInput = typeof EnableInput.Type
 
@@ -104,3 +116,10 @@ export const ReleaseInput = Schema.Struct({
   force: optional(Schema.Boolean),
 }).annotate({ identifier: "Pxpool.ReleaseInput" })
 export type ReleaseInput = typeof ReleaseInput.Type
+
+export const ProbeInput = Schema.Struct({
+  accessId: Schema.String,
+  /** Profile to probe; defaults to `pxpool:<accessId>`. */
+  profile: optional(Schema.String),
+}).annotate({ identifier: "Pxpool.ProbeInput" })
+export type ProbeInput = typeof ProbeInput.Type

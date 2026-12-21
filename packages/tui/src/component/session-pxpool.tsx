@@ -39,6 +39,9 @@ function serverDescription(server: PxpoolServer) {
     server.channel,
     server.countryName ?? server.countryCode,
     server.exitIp,
+    server.verified ? "verified" : undefined,
+    server.dead ? "dead" : undefined,
+    server.probeVerdict ? `probe ${server.probeVerdict}` : undefined,
     server.summaryVerdict ? `summary ${server.summaryVerdict}` : undefined,
     server.opencodeVerdict ? `opencode ${server.opencodeVerdict}` : undefined,
     server.fraudScore !== undefined ? `fraud ${Math.round(server.fraudScore)}` : undefined,
@@ -49,6 +52,8 @@ function serverDescription(server: PxpoolServer) {
 
 function serverRank(server: PxpoolServer) {
   return (
+    (server.verified ? 0 : 5000) +
+    (server.dead ? 10_000 : 0) +
     (server.opencodeVerdict === "OK" ? 0 : 1000) +
     (server.summaryVerdict === "PASS" ? 0 : 200) +
     (server.fraudScore ?? 500) +
@@ -78,7 +83,7 @@ export function DialogPxpoolLease(props: {
   const log = useLog({ component: "pxpool" })
   const [lease, setLease] = createSignal<PxpoolLease>()
   const [error, setError] = createSignal<string>()
-  const [phase, setPhase] = createSignal<"enabling" | "waiting" | "failed">("enabling")
+  const [phase, setPhase] = createSignal<"enabling" | "waiting" | "probing" | "applying" | "failed">("enabling")
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -94,6 +99,7 @@ export function DialogPxpoolLease(props: {
 
   const run = async () => {
     const directory = props.directory ?? proxyDirectory(props.sessionID, data, location)
+    let activeLeaseID: string | undefined
     try {
       const response = await client.api.experimental.pxpool.enable({
         location: { directory },
@@ -122,14 +128,33 @@ export function DialogPxpoolLease(props: {
         setLease(current)
       }
       if (disposed) return
+      activeLeaseID = current.id
+      setPhase("probing")
+      const probe = await client.api.experimental.pxpool.probe({
+        location: { directory },
+        accessId: current.accessId,
+        profile: current.profileId,
+      })
+      if (disposed) return
+      if (!probe.data.ok) {
+        throw new Error(`OpenCode probe failed: ${probe.data.error ?? "connection error"}`)
+      }
+      setPhase("applying")
       const profile = current.profileId
       await apply(profile)
       if (disposed) return
+      activeLeaseID = undefined
       const suffix = props.sessionID ? "for the next model request" : "for the next session"
       const detail = current.exitIp ? ` (exit ${current.exitIp})` : ""
       dialog.clear()
       toast.show({ message: `Proxy set to ${profile}${detail} ${suffix}`, variant: "success" })
     } catch (cause) {
+      if (activeLeaseID) {
+        // A lease that failed its OpenCode probe must not linger and consume a PXPool port.
+        await client.api.experimental.pxpool
+          .release({ leaseID: activeLeaseID, location: { directory } })
+          .catch(() => undefined)
+      }
       if (disposed) return
       const message = errorMessage(cause)
       setError(message)
@@ -145,6 +170,8 @@ export function DialogPxpoolLease(props: {
   const description = () => {
     if (phase() === "failed") return "PXPool access could not be enabled"
     if (phase() === "enabling") return "Requesting a PXPool access…"
+    if (phase() === "probing") return "Checking the proxy through OpenCode…"
+    if (phase() === "applying") return "Applying the verified proxy…"
     const current = lease()
     if (!current) return "Waiting for PXPool…"
     if (current.status === "starting") return "Waiting for PXPool to enable the access…"
@@ -224,6 +251,7 @@ export function DialogPxpoolCatalog(props: {
   const toast = useToast()
   const log = useLog({ component: "pxpool" })
   const [tests, updateTests] = useProxyTests()
+  const [showAll, setShowAll] = createSignal(false)
   const [testing, setTesting] = createSignal<{ accessId: string; stage: string; started: number }>()
   const [tick, setTick] = createSignal(0)
   createEffect(() => {
@@ -239,7 +267,8 @@ export function DialogPxpoolCatalog(props: {
   const servers = createMemo(() => {
     const value = catalog()
     if (!value) return []
-    return value.servers
+    const list = showAll() ? value.servers : value.servers.filter((server) => !server.dead && server.verified)
+    return list
       .filter((server) => server.canEnable)
       .sort((left, right) => {
         const rank = serverRank(left) - serverRank(right)
@@ -332,7 +361,11 @@ export function DialogPxpoolCatalog(props: {
       }
       if (lease.status !== "active") throw new Error(lease.error ?? `PXPool lease ${lease.status}`)
       const response = await Promise.race([
-        client.api.experimental.proxy.test({ location: { directory: currentDirectory }, profile: lease.profileId }),
+        client.api.experimental.pxpool.probe({
+          location: { directory: currentDirectory },
+          accessId,
+          profile: lease.profileId,
+        }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error("probe request timed out")), PROBE_TIMEOUT_MS),
         ),
@@ -414,7 +447,11 @@ export function DialogPxpoolCatalog(props: {
         searchInTitle
         description={
           progress() ??
-          (warnings().length > 0 ? warnings().join(" · ") : "Only accesses that PXPool can enable are listed")
+          (warnings().length > 0
+            ? warnings().join(" · ")
+            : showAll()
+              ? "All PXPool accesses, including unverified and dead ones"
+              : "Only verified PXPool accesses (live instance, recent check, or passed probe)")
         }
         locked={catalog.loading}
         options={options()}
@@ -426,6 +463,12 @@ export function DialogPxpoolCatalog(props: {
             disabled: () => testing() !== undefined,
             onTrigger: (option) => void test(option.value),
           },
+          {
+            command: "session.proxy.show_all",
+            title: showAll() ? "hide dead" : "show all",
+            selection: "none",
+            onTrigger: () => setShowAll((value) => !value),
+          },
         ]}
         emptyView={
           catalog.loading ? (
@@ -434,7 +477,11 @@ export function DialogPxpoolCatalog(props: {
             </box>
           ) : (
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-              <text fg={theme.text.muted}>No PXPool accesses can be enabled</text>
+              <text fg={theme.text.muted}>
+                {showAll()
+                  ? "No PXPool accesses can be enabled"
+                  : "No verified PXPool accesses; press ctrl+o to show all"}
+              </text>
             </box>
           )
         }

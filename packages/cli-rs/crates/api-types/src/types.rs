@@ -14040,8 +14040,27 @@ pub struct PxpoolServer {
     pub exit_ips: Vec<String>,
     #[serde(rename = "summaryVerdict", default, skip_serializing_if = "Option::is_none")]
     pub summary_verdict: Option<String>,
+    #[serde(rename = "summaryCheckedAt", default, skip_serializing_if = "Option::is_none")]
+    pub summary_checked_at: Option<String>,
     #[serde(rename = "opencodeVerdict", default, skip_serializing_if = "Option::is_none")]
     pub opencode_verdict: Option<String>,
+    #[serde(rename = "opencodeCheckedAt", default, skip_serializing_if = "Option::is_none")]
+    pub opencode_checked_at: Option<String>,
+    #[serde(rename = "probeVerdict", default, skip_serializing_if = "Option::is_none")]
+    pub probe_verdict: Option<String>,
+    #[serde(
+        rename = "probeAt",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub probe_at: Option<f64>,
+    #[serde(rename = "probeError", default, skip_serializing_if = "Option::is_none")]
+    pub probe_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dead: Option<bool>,
     #[serde(
         rename = "fraudScore",
         default,
@@ -14080,6 +14099,20 @@ pub struct PxpoolCatalog {
 pub struct ExperimentalPxpoolCatalogOutput {
     pub location: LocationPublicRef,
     pub data: PxpoolCatalog,
+}
+
+/// Input of `Client::experimental_pxpool_probe`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPxpoolProbeInput {
+    pub location: Option<LocationQueryInput>,
+    pub access_id: String,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentalPxpoolProbeOutput {
+    pub location: LocationPublicRef,
+    pub data: ProxyTestResult,
 }
 
 /// Input of `Client::experimental_pxpool_leases`.
@@ -14193,6 +14226,7 @@ pub struct ExperimentalPxpoolEnableInput {
     pub session_id: Option<String>,
     pub transport: Option<PxpoolTransport>,
     pub ephemeral: Option<bool>,
+    pub exclude: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

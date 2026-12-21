@@ -1,4 +1,6 @@
 import { SessionPxpool } from "@opencode/core/session/pxpool"
+import { ProxyProbe } from "@opencode/core/session/proxy-probe"
+import { Pxpool } from "@opencode/schema/pxpool"
 import { ConflictError, InvalidRequestError, ServiceUnavailableError } from "@opencode/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
@@ -40,6 +42,28 @@ export const PxpoolHandler = HttpApiBuilder.group(Api, "server.pxpool", (handler
         Effect.fn("server.pxpool.enable")(function* (ctx) {
           const pxpool = yield* SessionPxpool.Service
           return yield* response(pxpool.enable(ctx.payload).pipe(Effect.mapError(mapError)))
+        }),
+      )
+      .handle(
+        "pxpool.probe",
+        Effect.fn("server.pxpool.probe")(function* (ctx) {
+          const pxpool = yield* SessionPxpool.Service
+          const probe = yield* ProxyProbe.Service
+          const profile = ctx.payload.profile ?? Pxpool.profileId(ctx.payload.accessId)
+          const result = yield* probe
+            .probe(profile)
+            .pipe(
+              Effect.mapError((error) =>
+                error.message.includes("is not configured") || error.message.includes("is not enabled")
+                  ? new InvalidRequestError({ message: error.message, field: "profile" })
+                  : new ServiceUnavailableError({ message: error.message, service: "pxpool" }),
+              ),
+            )
+          yield* pxpool.recordProbe(ctx.payload.accessId, {
+            verdict: result.verdict,
+            ...(result.error === undefined ? {} : { error: result.error }),
+          })
+          return yield* response(Effect.succeed(result))
         }),
       )
       .handle(

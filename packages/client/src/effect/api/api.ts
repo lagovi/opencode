@@ -3416,6 +3416,28 @@ export type ExperimentalPxpoolCatalogOperation<E = never> = (
   input?: ExperimentalPxpoolCatalogInput,
 ) => Effect.Effect<ExperimentalPxpoolCatalogOutput, E>
 
+export type ExperimentalPxpoolProbeInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly accessId: string
+  readonly profile?: string | undefined
+}
+export type ExperimentalPxpoolProbeOutput = {
+  readonly location: Location.PublicRef
+  readonly data: {
+    readonly profile?: string | undefined
+    readonly ok: boolean
+    readonly verdict: "free" | "quota" | "error"
+    readonly status?: number | undefined
+    readonly latencyMs: number
+    readonly detail?: string | undefined
+    readonly error?: string | undefined
+    readonly timings?: { readonly resolveMs: number; readonly requestMs: number; readonly totalMs: number } | undefined
+  }
+}
+export type ExperimentalPxpoolProbeOperation<E = never> = (
+  input: ExperimentalPxpoolProbeInput,
+) => Effect.Effect<ExperimentalPxpoolProbeOutput, E>
+
 export type ExperimentalPxpoolLeasesInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3443,6 +3465,7 @@ export type ExperimentalPxpoolEnableInput = {
   readonly sessionID?: string | undefined
   readonly transport?: Pxpool.Transport | undefined
   readonly ephemeral?: boolean | undefined
+  readonly exclude?: ReadonlyArray<string> | undefined
 }
 export type ExperimentalPxpoolEnableOutput = { readonly location: Location.PublicRef; readonly data: Pxpool.Lease }
 export type ExperimentalPxpoolEnableOperation<E = never> = (
@@ -3460,6 +3483,7 @@ export type ExperimentalPxpoolReleaseOperation<E = never> = (
 
 export interface ExperimentalPxpoolApi<E = never> {
   readonly catalog: ExperimentalPxpoolCatalogOperation<E>
+  readonly probe: ExperimentalPxpoolProbeOperation<E>
   readonly leases: ExperimentalPxpoolLeasesOperation<E>
   readonly lease: ExperimentalPxpoolLeaseOperation<E>
   readonly enable: ExperimentalPxpoolEnableOperation<E>

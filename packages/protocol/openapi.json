@@ -20176,6 +20176,124 @@
         "summary": "List PXPool accesses"
       }
     },
+    "/api/experimental/pxpool/probes": {
+      "post": {
+        "tags": ["pxpool"],
+        "operationId": "experimental.pxpool.probe",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Absolute path of the directory."
+                }
+              },
+              "additionalProperties": false
+            },
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "location": {
+                      "$ref": "#/components/schemas/Location.PublicRef"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Proxy.TestResult"
+                    }
+                  },
+                  "required": ["location", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Probe a PXPool access through OpenCode and remember the result so dead accesses are hidden from the catalog. Experimental: may change without compatibility guarantees.",
+        "summary": "Record a PXPool probe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pxpool.ProbeInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/pxpool/leases": {
       "get": {
         "tags": ["pxpool"],
@@ -29963,6 +30081,12 @@
           },
           "ephemeral": {
             "type": "boolean"
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -30076,6 +30200,19 @@
         "type": "string",
         "enum": ["starting", "active", "failed", "releasing", "released"]
       },
+      "Pxpool.ProbeInput": {
+        "type": "object",
+        "properties": {
+          "accessId": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": ["accessId"],
+        "additionalProperties": false
+      },
       "Pxpool.Server": {
         "type": "object",
         "properties": {
@@ -30109,8 +30246,29 @@
           "summaryVerdict": {
             "type": "string"
           },
+          "summaryCheckedAt": {
+            "type": "string"
+          },
           "opencodeVerdict": {
             "type": "string"
+          },
+          "opencodeCheckedAt": {
+            "type": "string"
+          },
+          "probeVerdict": {
+            "type": "string"
+          },
+          "probeAt": {
+            "type": "number"
+          },
+          "probeError": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "dead": {
+            "type": "boolean"
           },
           "fraudScore": {
             "type": "number"

@@ -404,6 +404,43 @@ it.live("maps PXPool HTTP errors to typed failures without leaking the token", (
   }).pipe(Effect.scoped),
 )
 
+it.live("hides an access after a failed probe and prefers one whose local probe succeeded", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-probe-health-")).path
+    const state = defaultServer()
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    yield* pxpool.recordProbe("psiphon:1.2.3.4", { verdict: "error", error: "tunnel down" })
+    const afterFailure = yield* pxpool.catalog()
+    const failedEntry = afterFailure.servers.find((server) => server.id === "psiphon:1.2.3.4")
+    expect(failedEntry?.dead).toBe(true)
+    expect(failedEntry?.probeVerdict).toBe("error")
+    expect(failedEntry?.probeError).toBe("tunnel down")
+    expect(failedEntry?.verified).toBe(false)
+    yield* pxpool.recordProbe("lantern:auto", { verdict: "quota" })
+    const afterSuccess = yield* pxpool.catalog()
+    const lantern = afterSuccess.servers.find((server) => server.id === "lantern:auto")
+    expect(lantern?.verified).toBe(true)
+    expect(lantern?.dead).toBe(false)
+    expect(lantern?.probeVerdict).toBe("quota")
+  }).pipe(Effect.scoped),
+)
+
+it.live("excludes dead accesses from OpenCode-checked selection", () =>
+  Effect.gen(function* () {
+    const directory = (yield* tmpdirScoped("opencode-pxpool-probe-select-")).path
+    const state = defaultServer()
+    const layer = yield* prepare(state, directory)
+    const context = yield* Layer.build(layer)
+    const pxpool = yield* SessionPxpool.Service.pipe(Effect.provide(context))
+    yield* pxpool.recordProbe("psiphon:1.2.3.4", { verdict: "error", error: "dead" })
+    const lease = yield* pxpool.enable({ mode: "opencode" })
+    expect(lease.accessId).toBe("lantern:auto")
+    yield* waitActive(pxpool, lease.id)
+  }).pipe(Effect.scoped),
+)
+
 it.live("selects a reusable live access whose OpenCode check passed instead of starting a tunnel", () =>
   Effect.gen(function* () {
     const directory = (yield* tmpdirScoped("opencode-pxpool-reuse-select-")).path

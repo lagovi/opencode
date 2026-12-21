@@ -288,6 +288,7 @@ export const Definitions = {
   "plugins.toggle": keybind("return", "Toggle plugin"),
   "dialog.mcp.toggle": keybind("space", "Toggle MCP server"),
   "session.proxy.test": keybind("shift+t", "Test selected proxy"),
+  "session.proxy.show_all": keybind("ctrl+o", "Show all PXPool accesses in the catalog"),
   "dialog.plugins.error": keybind("space", "View plugin error"),
   "dialog.plugins.update": keybind("ctrl+u", "Update plugin from plugin dialog"),
   "dialog.plugins.check": keybind("ctrl+r", "Check for plugin updates from plugin dialog"),

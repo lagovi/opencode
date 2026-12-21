@@ -26,6 +26,22 @@ const JOB_TIMEOUT_MS = 900_000
 const RELEASE_TIMEOUT_MS = 60_000
 const MAX_PORT_ATTEMPTS = 4
 const MAX_ACCESS_ATTEMPTS = 3
+/** PXPool's own OpenCode check is trusted as a hint only while it is fresh. */
+const CHECK_FRESH_MS = 14 * 86_400_000
+/** A successful local probe (OpenCode answered through the access) is trusted for this long. */
+const PROBE_TRUST_MS = 24 * 3_600_000
+/** A failed local probe or failed tunnel start hides the access for this long. */
+const DEAD_TTL_MS = 6 * 3_600_000
+
+export const HEALTH_FILE = "opencode-fork-pxpool-health.json"
+
+const HealthRecord = Schema.Struct({
+  verdict: Schema.Literals(["free", "quota", "error"]),
+  at: Schema.Finite,
+  error: Schema.optional(Schema.String),
+})
+type HealthRecord = typeof HealthRecord.Type
+const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, HealthRecord)))
 
 export type ErrorCode = "invalid" | "conflict" | "unavailable" | "not_found"
 
@@ -79,6 +95,11 @@ export interface Interface {
   readonly resolve: (
     profileId: string,
   ) => Effect.Effect<{ id: string; url: string; display: string; canonical: string }, PxpoolError>
+  /** Remember the last local probe result for an access so the catalog can hide dead ones. */
+  readonly recordProbe: (
+    accessId: string,
+    result: { readonly verdict: "free" | "quota" | "error"; readonly error?: string },
+  ) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionPxpool") {}
@@ -112,7 +133,9 @@ function parseServer(raw: unknown): Pxpool.Server | undefined {
   const countryName = text(item.country_name)
   const exitIp = text(exit?.ip)
   const summaryVerdict = text(summary?.verdict)
+  const summaryCheckedAt = text(summary?.ts)
   const opencodeVerdict = text(opencode?.verdict)
+  const opencodeCheckedAt = text(opencode?.ts)
   const fraudScore = number(checks?.fraud_score)
   const latencyMs = number(checks?.latency_ms)
   const state = text(status?.state)
@@ -126,7 +149,9 @@ function parseServer(raw: unknown): Pxpool.Server | undefined {
     ...(exitIp === undefined ? {} : { exitIp }),
     exitIps: stringArray(exit?.ips),
     ...(summaryVerdict === undefined ? {} : { summaryVerdict }),
+    ...(summaryCheckedAt === undefined ? {} : { summaryCheckedAt }),
     ...(opencodeVerdict === undefined ? {} : { opencodeVerdict }),
+    ...(opencodeCheckedAt === undefined ? {} : { opencodeCheckedAt }),
     ...(fraudScore === undefined ? {} : { fraudScore }),
     ...(latencyMs === undefined ? {} : { latencyMs }),
     ...(state === undefined ? {} : { state }),
@@ -296,16 +321,26 @@ export const layer = Layer.effect(
     const scope = yield* Effect.scope
     const bus = Option.getOrUndefined(yield* Effect.serviceOption(Bus.Service))
     const leases = new Map<string, Pxpool.Lease>()
+    const health = new Map<string, HealthRecord>()
     let catalogCache: { readonly at: number; readonly value: Pxpool.Catalog } | undefined
     let loaded = false
     let loadPromise: Promise<void> | undefined
     let persistChain: Promise<void> = Promise.resolve()
     const stateFile = path.join(global.state, STATE_FILE)
+    const healthFile = path.join(global.state, HEALTH_FILE)
 
     const persist = () => {
       const snapshot = JSON.stringify([...leases.values()], null, 2)
       persistChain = persistChain
         .then(() => Effect.runPromise(fs.writeWithDirs(stateFile, snapshot, 0o600)))
+        .catch(() => {})
+      return persistChain
+    }
+
+    const persistHealth = () => {
+      const snapshot = JSON.stringify(Object.fromEntries(health), null, 2)
+      persistChain = persistChain
+        .then(() => Effect.runPromise(fs.writeWithDirs(healthFile, snapshot, 0o600)))
         .catch(() => {})
       return persistChain
     }
@@ -319,16 +354,24 @@ export const layer = Layer.effect(
             const raw = await Effect.runPromise(
               fs.readFileStringSafe(stateFile).pipe(Effect.orElseSucceed(() => undefined)),
             )
-            if (!raw) return
-            const decoded = await Effect.runPromise(decodeLeases(raw).pipe(Effect.orElseSucceed(() => [])))
-            for (const lease of decoded) {
-              if (lease.status === "released") continue
-              // A lease left "starting" or "releasing" by a previous process can never complete; mark it failed.
-              const restored =
-                lease.status === "starting" || lease.status === "releasing"
-                  ? { ...lease, status: "failed" as const, error: "interrupted" }
-                  : lease
-              leases.set(restored.id, restored)
+            if (raw) {
+              const decoded = await Effect.runPromise(decodeLeases(raw).pipe(Effect.orElseSucceed(() => [])))
+              for (const lease of decoded) {
+                if (lease.status === "released") continue
+                // A lease left "starting" or "releasing" by a previous process can never complete; mark it failed.
+                const restored =
+                  lease.status === "starting" || lease.status === "releasing"
+                    ? { ...lease, status: "failed" as const, error: "interrupted" }
+                    : lease
+                leases.set(restored.id, restored)
+              }
+            }
+            const rawHealth = await Effect.runPromise(
+              fs.readFileStringSafe(healthFile).pipe(Effect.orElseSucceed(() => undefined)),
+            )
+            if (rawHealth) {
+              const decoded = await Effect.runPromise(decodeHealth(rawHealth).pipe(Effect.orElseSucceed(() => ({}))))
+              for (const [id, value] of Object.entries(decoded)) health.set(id, value)
             }
           } catch {
             // A corrupt state file must not prevent startup.
@@ -558,7 +601,15 @@ export const layer = Layer.effect(
           void persist()
           return
         }
+        // A tunnel that failed to start is dead for a while: hide it from the catalog and auto-selection.
+        health.set(lease.accessId, { verdict: "error", at: Date.now(), error: sanitize(error) })
+        void persistHealth()
         updateLease({ ...lease, status: "failed", error, updatedAt: Date.now() })
+      }
+      const markAlive = (candidate: string) => {
+        if (!health.has(candidate)) return
+        health.delete(candidate)
+        void persistHealth()
       }
 
       const attempt = (candidate: string) =>
@@ -578,6 +629,7 @@ export const layer = Layer.effect(
           )
           if (existing && existing.httpPort !== undefined) {
             const socksPort = existing.socksPort ?? existing.httpPort
+            markAlive(candidate)
             const lease = current()
             if (lease)
               updateLease({
@@ -628,6 +680,7 @@ export const layer = Layer.effect(
               const socksPort = number(instance?.socks_port) ?? ports.socksPort
               const exitIp = text(instance?.exit_ip)
               const exitIps = stringArray(instance?.exit_ips)
+              markAlive(candidate)
               const lease = current()
               if (lease) {
                 const active = updateLease({
@@ -657,6 +710,7 @@ export const layer = Layer.effect(
               )
               if (found && found.httpPort !== undefined) {
                 const socksPort = found.socksPort ?? found.httpPort
+                markAlive(candidate)
                 const lease = current()
                 if (lease)
                   updateLease({
@@ -729,10 +783,18 @@ export const layer = Layer.effect(
       )
     }
 
-    const scoreAccess = (server: Pxpool.Server) =>
-      (server.summaryVerdict === "PASS" ? 0 : 1000) +
-      (server.fraudScore ?? 500) +
-      Math.min(server.latencyMs ?? 1000, 500) / 100
+    const scoreAccess = (server: Pxpool.Server) => {
+      const checkedAt = server.opencodeCheckedAt ? Date.parse(server.opencodeCheckedAt) : NaN
+      // Stale checks are weak evidence: tunnel starts are slow and mostly fail, so fresh checks win.
+      const ageDays = Number.isFinite(checkedAt) ? Math.max(0, (Date.now() - checkedAt) / 86_400_000) : 365
+      return (
+        (server.summaryVerdict === "PASS" ? 0 : 1000) +
+        (ageDays <= CHECK_FRESH_MS / 86_400_000 ? 0 : 500) +
+        Math.min(ageDays, 30) * 10 +
+        (server.fraudScore ?? 500) +
+        Math.min(server.latencyMs ?? 1000, 500) / 100
+      )
+    }
 
     const selectAccesses = (
       catalog: Pxpool.Catalog,
@@ -740,15 +802,22 @@ export const layer = Layer.effect(
       exclude: ReadonlySet<string>,
       preferred: ReadonlySet<string>,
     ) => {
-      const candidates = catalog.servers.filter(
-        (server) => server.canEnable && server.opencodeVerdict === "OK" && !exclude.has(server.id),
-      )
+      const now = Date.now()
+      const candidates = catalog.servers.filter((server) => {
+        if (!server.canEnable || server.opencodeVerdict !== "OK" || exclude.has(server.id)) return false
+        const probe = health.get(server.id)
+        if (probe !== undefined && probe.verdict === "error" && now - probe.at <= DEAD_TTL_MS) return false
+        return true
+      })
       const rank = (server: Pxpool.Server) => {
+        const probe = health.get(server.id)
+        const probedOk = probe !== undefined && probe.verdict !== "error" && now - probe.at <= PROBE_TRUST_MS
         const live =
           preferred.has(server.id) ||
           server.instances.some((instance) => instance.alive) ||
           instances.some((instance) => instance.alive && matchesAccess(server.id, instance))
-        return (live ? 0 : 1) * 10_000 + scoreAccess(server)
+        // A live instance or a recent successful local probe beats PXPool's stale catalog checks.
+        return (live || probedOk ? 0 : 1) * 10_000 + scoreAccess(server)
       }
       return [...candidates].sort((left, right) => rank(left) - rank(right)).map((server) => server.id)
     }
@@ -767,6 +836,7 @@ export const layer = Layer.effect(
           const failed = new Set(
             [...leases.values()].filter((lease) => lease.status === "failed").map((lease) => lease.accessId),
           )
+          for (const id of input.exclude ?? []) failed.add(id)
           const active = new Set(
             [...leases.values()]
               .filter((lease) => lease.status === "active" || lease.status === "starting")
@@ -838,11 +908,47 @@ export const layer = Layer.effect(
     })
 
     const catalog = Effect.fn("SessionPxpool.catalog")(function* (refresh = false) {
+      yield* ensureLoaded()
       const settings = yield* loadSettings(fs, global)
-      if (!refresh && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) return catalogCache.value
-      const value = yield* fetchCatalog(settings, refresh)
-      catalogCache = { at: Date.now(), value }
-      return value
+      const base =
+        !refresh && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS
+          ? catalogCache.value
+          : yield* fetchCatalog(settings, refresh)
+      if (base !== catalogCache?.value) catalogCache = { at: Date.now(), value: base }
+      const now = Date.now()
+      const live = (server: Pxpool.Server) => server.instances.some((instance) => instance.alive)
+      const servers = base.servers.map((server) => {
+        const probe = health.get(server.id)
+        const probedOk = probe !== undefined && probe.verdict !== "error" && now - probe.at <= PROBE_TRUST_MS
+        const probedDead = probe !== undefined && probe.verdict === "error" && now - probe.at <= DEAD_TTL_MS
+        const alive = live(server)
+        // PXPool's catalog checks can be weeks old; only a live instance or our own recent probe proves the access works.
+        const verified = alive || probedOk
+        const dead = !alive && probedDead
+        return {
+          ...server,
+          ...(probe === undefined
+            ? {}
+            : {
+                probeVerdict: probe.verdict,
+                probeAt: probe.at,
+                ...(probe.error === undefined ? {} : { probeError: probe.error }),
+              }),
+          verified,
+          dead,
+        }
+      })
+      return { ...base, servers }
+    })
+
+    const recordProbe: Interface["recordProbe"] = Effect.fn("SessionPxpool.recordProbe")(function* (accessId, result) {
+      yield* ensureLoaded()
+      health.set(accessId, {
+        verdict: result.verdict,
+        at: Date.now(),
+        ...(result.error === undefined ? {} : { error: sanitize(result.error) }),
+      })
+      void persistHealth()
     })
 
     const listLeases = Effect.fn("SessionPxpool.leases")(function* () {
@@ -902,7 +1008,15 @@ export const layer = Layer.effect(
       }).pipe(Effect.ignore),
     )
 
-    return Service.of({ catalog, leases: listLeases, lease: getLease, enable: ensureLease, release, resolve })
+    return Service.of({
+      catalog,
+      leases: listLeases,
+      lease: getLease,
+      enable: ensureLease,
+      release,
+      resolve,
+      recordProbe,
+    })
   }),
 )
 

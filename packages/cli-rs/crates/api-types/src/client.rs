@@ -2601,6 +2601,21 @@ pub fn experimental_pxpool_catalog(input: &ExperimentalPxpoolCatalogInput) -> Ca
     call
 }
 
+/// `POST /api/experimental/pxpool/probes` (`probe`)
+pub fn experimental_pxpool_probe(input: &ExperimentalPxpoolProbeInput) -> Call<ExperimentalPxpoolProbeOutput> {
+    let mut call =
+        Call::new("POST", "/api/experimental/pxpool/probes".to_owned(), Reply::Json, 200, &[400, 401, 404, 409, 503]);
+    call.object();
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call.field("accessId", &input.access_id);
+    if let Some(value) = &input.profile {
+        call.field("profile", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/pxpool/leases` (`leases`)
 pub fn experimental_pxpool_leases(input: &ExperimentalPxpoolLeasesInput) -> Call<ExperimentalPxpoolLeasesOutput> {
     let mut call =
@@ -2643,6 +2658,9 @@ pub fn experimental_pxpool_enable(input: &ExperimentalPxpoolEnableInput) -> Call
     }
     if let Some(value) = &input.ephemeral {
         call.field("ephemeral", value);
+    }
+    if let Some(value) = &input.exclude {
+        call.field("exclude", value);
     }
     call
 }
@@ -4023,6 +4041,14 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
+        "experimental.pxpool.probe" => Some((|| {
+            Ok(experimental_pxpool_probe(&ExperimentalPxpoolProbeInput {
+                location: field(input, "location")?,
+                access_id: field(input, "accessId")?,
+                profile: field(input, "profile")?,
+            })
+            .cast())
+        })()),
         "experimental.pxpool.leases" => Some((|| {
             Ok(experimental_pxpool_leases(&ExperimentalPxpoolLeasesInput { location: field(input, "location")? })
                 .cast())
@@ -4042,6 +4068,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 session_id: field(input, "sessionID")?,
                 transport: field(input, "transport")?,
                 ephemeral: field(input, "ephemeral")?,
+                exclude: field(input, "exclude")?,
             })
             .cast())
         })()),

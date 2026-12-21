@@ -293,6 +293,7 @@ impl Client {
     endpoint!(" `GET /api/experimental/proxy` (`list`)", experimental_proxy_list, experimental_proxy_list_call, json, ExperimentalProxyListOutput, input: ExperimentalProxyListInput);
     endpoint!(" `POST /api/experimental/proxy/test` (`test`)", experimental_proxy_test, experimental_proxy_test_call, json, ExperimentalProxyTestOutput, input: ExperimentalProxyTestInput);
     endpoint!(" `GET /api/experimental/pxpool/catalog` (`catalog`)", experimental_pxpool_catalog, experimental_pxpool_catalog_call, json, ExperimentalPxpoolCatalogOutput, input: ExperimentalPxpoolCatalogInput);
+    endpoint!(" `POST /api/experimental/pxpool/probes` (`probe`)", experimental_pxpool_probe, experimental_pxpool_probe_call, json, ExperimentalPxpoolProbeOutput, input: ExperimentalPxpoolProbeInput);
     endpoint!(" `GET /api/experimental/pxpool/leases` (`leases`)", experimental_pxpool_leases, experimental_pxpool_leases_call, json, ExperimentalPxpoolLeasesOutput, input: ExperimentalPxpoolLeasesInput);
     endpoint!(" `GET /api/experimental/pxpool/leases/:leaseID` (`lease`)", experimental_pxpool_lease, experimental_pxpool_lease_call, json, ExperimentalPxpoolLeaseOutput, input: ExperimentalPxpoolLeaseInput);
     endpoint!(" `POST /api/experimental/pxpool/leases` (`enable`)", experimental_pxpool_enable, experimental_pxpool_enable_call, json, ExperimentalPxpoolEnableOutput, input: ExperimentalPxpoolEnableInput);

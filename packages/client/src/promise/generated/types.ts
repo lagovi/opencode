@@ -1397,7 +1397,14 @@ export type PxpoolServer = {
   exitIp?: string
   exitIps: Array<string>
   summaryVerdict?: string
+  summaryCheckedAt?: string
   opencodeVerdict?: string
+  opencodeCheckedAt?: string
+  probeVerdict?: string
+  probeAt?: number
+  probeError?: string
+  verified?: boolean
+  dead?: boolean
   fraudScore?: number
   latencyMs?: number
   state?: string
@@ -6043,6 +6050,14 @@ export type ExperimentalPxpoolCatalogInput = {
 
 export type ExperimentalPxpoolCatalogOutput = { location: LocationPublicRef; data: PxpoolCatalog }
 
+export type ExperimentalPxpoolProbeInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly accessId: string
+  readonly profile?: string | undefined
+}
+
+export type ExperimentalPxpoolProbeOutput = { location: LocationPublicRef; data: ProxyTestResult }
+
 export type ExperimentalPxpoolLeasesInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -6063,6 +6078,7 @@ export type ExperimentalPxpoolEnableInput = {
   readonly sessionID?: string | undefined
   readonly transport?: ("http" | "socks5") | undefined
   readonly ephemeral?: boolean | undefined
+  readonly exclude?: ReadonlyArray<string> | undefined
 }
 
 export type ExperimentalPxpoolEnableOutput = { location: LocationPublicRef; data: PxpoolLease }

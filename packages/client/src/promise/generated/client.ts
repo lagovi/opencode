@@ -410,6 +410,8 @@ import type {
   ExperimentalProxyTestOutput,
   ExperimentalPxpoolCatalogInput,
   ExperimentalPxpoolCatalogOutput,
+  ExperimentalPxpoolProbeInput,
+  ExperimentalPxpoolProbeOutput,
   ExperimentalPxpoolLeasesInput,
   ExperimentalPxpoolLeasesOutput,
   ExperimentalPxpoolLeaseInput,
@@ -2523,6 +2525,19 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+        probe: (input: ExperimentalPxpoolProbeInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPxpoolProbeOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/pxpool/probes`,
+              query: { location: input["location"] },
+              body: { accessId: input["accessId"], profile: input["profile"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
         leases: (input?: ExperimentalPxpoolLeasesInput, requestOptions?: RequestOptions) =>
           request<ExperimentalPxpoolLeasesOutput>(
             {
@@ -2559,6 +2574,7 @@ export function make(options: ClientOptions) {
                 sessionID: input?.["sessionID"],
                 transport: input?.["transport"],
                 ephemeral: input?.["ephemeral"],
+                exclude: input?.["exclude"],
               },
               successStatus: 200,
               declaredStatuses: [400, 401, 404, 409, 503],

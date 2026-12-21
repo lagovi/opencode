@@ -1,4 +1,5 @@
 import { Location } from "@opencode/schema/location"
+import { Proxy } from "@opencode/schema/proxy"
 import { Pxpool } from "@opencode/schema/pxpool"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
@@ -30,6 +31,22 @@ export const PxpoolGroup = HttpApiGroup.make("server.pxpool")
           "catalog",
           "List PXPool accesses",
           "Return a compact PXPool catalog with checks, constraints, and active instances for proxy selection.",
+        ),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.post("pxpool.probe", "/api/experimental/pxpool/probes", {
+      query: LocationQuery,
+      payload: Pxpool.ProbeInput,
+      success: Location.response(Proxy.TestResult),
+      error: errors,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        annotations(
+          "probe",
+          "Record a PXPool probe",
+          "Probe a PXPool access through OpenCode and remember the result so dead accesses are hidden from the catalog.",
         ),
       ),
   )

@@ -3295,7 +3295,14 @@ declare module "opencode:plugin" {
     exitIp?: string
     exitIps: string[]
     summaryVerdict?: string
+    summaryCheckedAt?: string
     opencodeVerdict?: string
+    opencodeCheckedAt?: string
+    probeVerdict?: string
+    probeAt?: number
+    probeError?: string
+    verified?: boolean
+    dead?: boolean
     fraudScore?: number
     latencyMs?: number
     state?: string
@@ -5558,6 +5565,7 @@ declare module "opencode:plugin" {
           sessionID?: string
           transport?: PxpoolTransport
           ephemeral?: boolean
+          exclude?: string[]
         }) => Promise<{
           location: LocationPublicRef
           data: PxpoolLease
@@ -5574,6 +5582,14 @@ declare module "opencode:plugin" {
         }) => Promise<{
           location: LocationPublicRef
           data: PxpoolLease[]
+        }>
+        probe: (input: {
+          location?: { directory?: string }
+          accessId: string
+          profile?: string
+        }) => Promise<{
+          location: LocationPublicRef
+          data: ProxyTestResult
         }>
         release: (input: {
           leaseID: string
